@@ -1,4 +1,6 @@
 import { readScoreFile } from "./score-import.js";
+import { readMidiFile } from "./midi-file.js";
+import { mapMidiScore } from "./file-mapping.js";
 import { ScorePlayer } from "./score-player.js";
 import { matchPitch } from "./midi-mapping.js";
 
@@ -12,9 +14,10 @@ const pitchLabel = (pitch) => {
 };
 
 export class ScorePanel {
-  constructor({ sine, getLayout, onHighlight, onMidiOn, onMidiOff, onReferenceChange }) {
+  constructor({ sine, getLayout, getMidiInput, onHighlight, onMidiOn, onMidiOff, onReferenceChange }) {
     this.sine = sine;
     this.getLayout = getLayout;
+    this.getMidiInput = getMidiInput;
     this.onHighlight = onHighlight;
     this.onMidiOn = onMidiOn;
     this.onMidiOff = onMidiOff;
@@ -24,7 +27,7 @@ export class ScorePanel {
     this.matches = new Map();
     this.active = new Map();
     this.request = 0;
-    const ids = ["panel", "heading", "status", "open", "file", "controls", "play", "stop", "seek", "time", "reference", "reference-info", "coverage", "active", "report-summary", "warnings", "pitches", "midi"];
+    const ids = ["panel", "heading", "status", "open", "file", "controls", "play", "stop", "seek", "time", "reference", "reference-info", "coverage", "active", "report-summary", "report-note", "pitch-headings", "warnings", "pitches", "midi"];
     this.ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(`score-${id}`)]));
     this.ui.organReference = document.getElementById("organ-reference");
     this.player = new ScorePlayer({
@@ -77,7 +80,8 @@ export class ScorePanel {
       event.dataTransfer.dropEffect = "copy";
     });
     document.addEventListener("dragleave", () => {
-      if (--dragDepth <= 0) this.ui.panel.classList.remove("is-dragging");
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (!dragDepth) this.ui.panel.classList.remove("is-dragging");
     });
     document.addEventListener("drop", (event) => {
       if (!event.dataTransfer?.files.length) return;
@@ -85,7 +89,7 @@ export class ScorePanel {
       dragDepth = 0;
       this.ui.panel.classList.remove("is-dragging");
       if (event.dataTransfer.files.length !== 1) {
-        this.ui.status.textContent = "Drop one MuseScore 3 .mscz or .mscx file at a time.";
+        this.ui.status.textContent = "Drop one .mid, .midi, .mscz or .mscx file at a time.";
         return;
       }
       this.open(event.dataTransfer.files[0]);
@@ -102,18 +106,19 @@ export class ScorePanel {
     this.sine.unlock();
     this.ui.status.textContent = `Reading ${file.name}…`;
     try {
-      const score = await readScoreFile(file);
+      if (!/\.(mid|midi|mscz|mscx)$/i.test(file.name)) throw new Error("Choose a .mid, .midi, .mscz or .mscx file.");
+      const score = /\.midi?$/i.test(file.name) ? await readMidiFile(file) : await readScoreFile(file);
       if (request !== this.request) return;
       this.player.load(score);
       this.score = score;
+      this.fileName = file.name;
       this.ui.heading.textContent = score.title || file.name;
-      this.ui.status.textContent = `${file.name} · ${score.notes.length} played notes · Original tuning preserved`;
       this.ui.controls.hidden = false;
       this.ui.seek.max = score.duration;
       this.ui.seek.value = 0;
       this.ui.time.textContent = `0:00 / ${time(score.duration)}`;
       const offsets = new Map();
-      for (const note of score.notes) {
+      for (const note of score.kind === "midi" ? [] : score.notes) {
         const nominal = Math.round(note.pitch);
         if (((nominal % 12) + 12) % 12 !== 0) continue;
         const cents = Math.round((note.pitch - nominal) * 100000) / 1000;
@@ -124,7 +129,7 @@ export class ScorePanel {
       this.ui.reference.textContent = `Use score’s C (${this.scoreC >= 0 ? "+" : ""}${this.scoreC}¢)`;
       this.refresh();
     } catch (error) {
-      if (request === this.request) this.ui.status.textContent = `Could not open score: ${error.message}`;
+      if (request === this.request) this.ui.status.textContent = `Could not open file: ${error.message}`;
     }
   }
 
@@ -139,6 +144,13 @@ export class ScorePanel {
   refresh() {
     if (!this.score) return;
     this.player.pause();
+    if (this.score.kind === "midi") {
+      this.refreshMidiFile();
+      return;
+    }
+    this.ui.status.textContent = `${this.fileName} · ${this.score.notes.length} played notes · Original tuning preserved`;
+    this.setReportHeadings(["Pitch", "Hz", "First measure", "Organ"]);
+    this.ui["report-note"].textContent = "Availability compares the selected layout and register within 0.1 cent. Unavailable MuseScore pitches still sound at the score’s tuning; the MIDI input mapping does not change them. Hardware assignments remain unverified.";
     const layout = this.getLayout();
     const groups = new Map();
     this.matches.clear();
@@ -169,11 +181,71 @@ export class ScorePanel {
       fragment.append(tr);
     }
     this.ui.pitches.replaceChildren(fragment);
+    this.showWarnings();
+  }
+
+  setReportHeadings(labels) {
+    this.ui["pitch-headings"].replaceChildren(...labels.map((label) => {
+      const th = document.createElement("th");
+      th.textContent = label;
+      return th;
+    }));
+  }
+
+  showWarnings() {
     this.ui.warnings.replaceChildren(...this.score.warnings.map((message) => {
       const li = document.createElement("li");
       li.textContent = message;
       return li;
     }));
+  }
+
+  refreshMidiFile() {
+    const { mapping, inputChannel } = this.getMidiInput();
+    const position = this.player.position;
+    const { score, report } = mapMidiScore(this.score, mapping, { inputChannel, offsetCents: this.referenceOffset });
+    this.player.load(score);
+    this.player.seek(position);
+    this.matches.clear();
+    for (const note of score.notes) this.matches.set(note.id, {
+      available: true, keys: note.mappingEntry.keys, nearestKey: note.mappingEntry.keys[0],
+    });
+    this.ui.status.textContent = `${this.fileName} · ${this.score.notes.length} MIDI notes · ${mapping.name}`;
+    this.ui.coverage.textContent = `${score.notes.length} of ${this.score.notes.length} notes mapped to ${this.getLayout().name}. ${report.length - score.notes.length} unmapped or filtered notes skipped.${mapping.id === "closest" ? " Nearest keys play at the organ’s tuning, including range-edge notes." : ""}`;
+    this.ui["reference-info"].textContent = `Organ C4: ${hz(60 + this.referenceOffset / 100).toFixed(3)} Hz. MIDI file playback uses the Input mapping and channel settings in the MIDI panel; no device connection is needed.`;
+    this.ui["report-summary"].textContent = "MIDI addresses, mapped pitches and playback notes";
+    this.ui["report-note"].textContent = mapping.id === "closest"
+      ? "Standard MIDI note pitches are approximated to the nearest organ key in cents. Notes beyond the organ’s range use its lowest or highest key. The table shows the played pitch and its difference from the incoming note."
+      : "Each channel/note address selects a key through the current input mapping. Unmapped or filtered addresses are silent. MIDI note numbers in this mode identify keys and need not describe their sounding pitch.";
+    this.setReportHeadings(["MIDI input", "Played Hz", "First time", "Organ key"]);
+    const groups = new Map();
+    for (const item of report) {
+      const key = `${item.sourceNote.channel}:${item.sourceNote.midiNote}`;
+      if (!groups.has(key)) groups.set(key, item);
+    }
+    const fragment = document.createDocumentFragment();
+    for (const { sourceNote, entry, pitch } of [...groups.values()].sort((a, b) => a.sourceNote.channel - b.sourceNote.channel || a.sourceNote.midiNote - b.sourceNote.midiNote)) {
+      const row = document.createElement("tr");
+      row.classList.toggle("pitch-unavailable", !entry);
+      const cents = entry ? (pitch - sourceNote.midiNote) * 100 : 0;
+      const delta = mapping.id === "closest" && entry ? ` · shift ${cents >= 0 ? "+" : ""}${cents.toFixed(2)}¢` : "";
+      for (const text of [
+        `Ch. ${sourceNote.channel} · note ${sourceNote.midiNote}`,
+        entry ? hz(pitch).toFixed(3) : "—", time(sourceNote.start),
+        entry ? `${entry.keys[0].label} · ${pitchLabel(pitch)}${delta}` : "Unmapped / filtered · skipped",
+      ]) {
+        const cell = document.createElement("td");
+        cell.textContent = text;
+        row.append(cell);
+      }
+      fragment.append(row);
+    }
+    this.ui.pitches.replaceChildren(fragment);
+    this.showWarnings();
+  }
+
+  mappingChanged() {
+    if (this.score?.kind === "midi") this.refresh();
   }
 
   startNote(note) {
@@ -185,7 +257,7 @@ export class ScorePanel {
     if (this.ui.midi.checked && keys.length) this.onMidiOn(id, note, keys, match.nearestKey);
     const chip = document.createElement("span");
     chip.className = `score-pitch ${keys.length ? "" : "is-unavailable"}`;
-    chip.textContent = `${pitchLabel(note.pitch)}${keys.length ? "" : " · unavailable"}`;
+    chip.textContent = `${this.score.kind === "midi" ? `Ch. ${note.channel} · ${note.midiNote} → ` : ""}${pitchLabel(note.pitch)}${keys.length ? "" : " · unavailable"}`;
     this.ui.active.append(chip);
     this.active.set(note.id, { keys, chip });
   }

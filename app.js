@@ -5,7 +5,7 @@ import { renderArtwork, setArtworkActive } from "./layouts/artwork.js";
 import { WebMidi } from "./midi.js";
 import { TunedMidi } from "./tuned-midi.js";
 import { SineSynth } from "./sine.js";
-import { createMidiMapping } from "./midi-mapping.js";
+import { createMidiMapping, resolveMidiInput } from "./midi-mapping.js";
 import { ScorePanel } from "./score-panel.js";
 
 const app = document.querySelector(".app");
@@ -143,9 +143,7 @@ function routeInput({ note, on, channel, source, velocity }) {
     return;
   }
   if (inboundNotes.has(id)) return;
-  const incoming = inputChannel.value;
-  const offset = incoming === anyChannel.id ? 0 : (channel - Number(incoming) + 16) % 16;
-  const entry = inputMap?.lookup(note, offset);
+  const entry = resolveMidiInput(inputMap, note, channel, inputChannel.value);
   if (!entry) {
     showMidiWarning(`Channel ${channel}, note ${note} has no key in the selected input mapping.`);
     return;
@@ -216,7 +214,6 @@ function renderMidi(state) {
   outputChannel.value = String(state.outputChannel);
   outputConnected = connected && state.outputId !== none.id;
   outputChannel.disabled = !outputConnected;
-  inputChannel.disabled = state.inputId === none.id;
   refreshKeyAddresses();
 }
 
@@ -254,10 +251,11 @@ enableMidi.addEventListener("click", () => {
 
 function rebuildMappings() {
   if (!layout) return;
-  inputMap = createMidiMapping(layout, inputMappingSelect.value);
+  const previousProfile = inputMap?.id;
+  inputMap = createMidiMapping(layout, inputMappingSelect.value, { offsetCents: scorePanel?.referenceOffset ?? 0 });
   outputMap = createMidiMapping(layout, outputFormat.value === "layered" ? "layered" : "legacy");
   banks = inputMap.banks;
-  const previous = inputChannel.value;
+  const previous = inputMap.id === "closest" && previousProfile !== "closest" ? anyChannel.id : inputChannel.value;
   setOptions(inputChannel, banks === 1 ? [anyChannel, ...channels] : channels,
     previous !== anyChannel.id && Number(previous) ? previous : banks === 1 ? anyChannel.id : "1");
   inputChannel.labels[0].firstChild.textContent = banks > 1 ? "Input base channel" : "Input channel";
@@ -277,6 +275,8 @@ inputChannel.addEventListener("change", () => {
   clearInputHighlights();
   updateInput();
   refreshKeyAddresses();
+  refreshMidiMapping();
+  scorePanel?.mappingChanged();
 });
 inputMappingSelect.addEventListener("change", () => {
   clearInputHighlights();
@@ -284,6 +284,7 @@ inputMappingSelect.addEventListener("change", () => {
   updateInput();
   refreshMidiMapping();
   refreshKeyAddresses();
+  scorePanel?.mappingChanged();
 });
 
 document.querySelector("#download-mapping").addEventListener("click", () => {
@@ -291,7 +292,7 @@ document.querySelector("#download-mapping").addEventListener("click", () => {
   const base = Number(inputChannel.value) || 1;
   const rows = [["profile", "channel", "note", "key_ids", "labels", "frequency_hz"]];
   for (const entry of inputMap.entries) rows.push([
-    inputMap.id, ((base - 1 + entry.channelOffset) % 16) + 1, entry.note,
+    inputMap.id, inputChannel.value === anyChannel.id ? "any" : ((base - 1 + entry.channelOffset) % 16) + 1, entry.note,
     entry.keys.map((key) => key.id).join(" | "), entry.keys.map((key) => key.label).join(" | "),
     440 * 2 ** ((entry.pitch + (scorePanel?.referenceOffset ?? 0) / 100 - 69) / 12),
   ]);
@@ -306,7 +307,10 @@ document.querySelector("#download-mapping").addEventListener("click", () => {
 function refreshMidiMapping() {
   const tuned = tunedOutput();
   for (const option of tunedOptions) option.hidden = !tuned;
-  const inputDescription = `${inputMap?.name ?? "Legacy mapping"}: ${banks} MIDI channel${banks === 1 ? "" : "s"} from the input base channel. Incoming notes play browser audio; they are not echoed to MIDI output.`;
+  const selectedChannels = inputChannel.value === anyChannel.id ? "Any input channel."
+    : banks === 1 ? `Input channel ${inputChannel.value}.` : `${banks} channels from base channel ${inputChannel.value}.`;
+  const approximation = inputMap?.id === "closest" ? "Standard MIDI note pitches snap to the nearest organ key in cents, including the lowest or highest key for notes outside the range." : "";
+  const inputDescription = `${inputMap?.name ?? "Legacy mapping"}: ${selectedChannels} ${approximation} MIDI files use this same mapping. Live input plays browser audio without MIDI echo.`;
   const tuning = voiceRouting.value === "single"
     ? "Single-channel output is monophonic."
     : "Polyphonic output assigns each held note its own channel, skipping channel 10.";
@@ -707,6 +711,7 @@ controllerDialog?.addEventListener("close", () => {
 scorePanel = new ScorePanel({
   sine,
   getLayout: () => layout,
+  getMidiInput: () => ({ mapping: inputMap, inputChannel: inputChannel.value }),
   onHighlight: setHighlights,
   onMidiOn: (id, note, keys, nearestKey) => {
     if (!outputConnected) showMidiWarning("Choose a MIDI output device to send score notes.");
@@ -716,6 +721,9 @@ scorePanel = new ScorePanel({
   onReferenceChange: () => {
     releaseLocalNotes();
     clearInputHighlights();
+    rebuildMappings();
+    updateInput();
+    refreshMidiMapping();
     refreshKeyAddresses();
   },
 });

@@ -15,19 +15,29 @@ Read the [VirtualFace guide](guide.html) for the history of both layouts, tuning
 
 ## MIDI
 
-Choose **Legacy addresses · selected layout** to keep the existing Vogel or Stamm addresses, or **Layered JI · version 1** for conventional note numbers with channels selecting pitch variants. Incoming notes play browser audio and highlight keys; they are not echoed to MIDI output.
+Choose **Legacy addresses · selected layout** to keep the existing Vogel or Stamm addresses, **Layered JI · version 1** for conventional note numbers with channels selecting pitch variants, or **Closest organ key · approximate** to force conventional MIDI pitches onto the nearest available organ keys. The input mapping and channel controls work for live MIDI and dropped MIDI files; choosing them does not require device permission. Incoming device notes play browser audio and highlight keys; they are not echoed to MIDI output.
+
+Closest-key mapping compares absolute pitches in cents, including the organ reference offset. Notes below or above the available register go to the lowest or highest key, with no octave folding. Exact midpoint ties choose the lower pitch, and equal-pitch keys light together. **Any channel**, selected when switching to this profile, treats every channel as conventional pitches; selecting a specific channel filters the input.
 
 Output is independent: choose legacy addresses, layered addresses, or **Note + pitch bend**. **Download input map (CSV)** exports the selected input addresses and frequencies. Layered v1 merges equal-pitch keys and has one unsupported C variant because that note has seventeen variants but MIDI supplies sixteen channels. The interface reports these positions; legacy addressing retains them all. Layer numbers after the Pythagorean reference layer do not mean a uniform cents shift.
 
 These are VirtualFace mappings. **The physical organ’s hardware map remains unverified.** A receiver using either address-based output must implement the same mapping and tuning. [MIDI setup and mapping details](guide.html#midi)
 
+## Play a MIDI file
+
+Drop a **.mid** or **.midi** file onto the page, or choose **Open file**, then press **Play**. Standard MIDI formats 0 and 1 are supported. Each file note uses the selected input mapping and input channel/base channel, exactly like live MIDI. For an ordinary MIDI sequence, **Closest organ key · approximate** is a useful starting point. Legacy or layered files need the matching profile and base channel.
+
+The player preserves timing, tempo changes, velocity, and sustain. Notes without a selected-profile address are skipped and listed in the mapping report. Changing the input mapping or channel pauses playback and remaps the original file addresses while keeping the playhead position. Closest-key playback reports the resulting pitches and approximation differences. Its nearest-key choices update when the organ reference changes.
+
+Import warnings identify ignored performance data, including pitch bend, tuning SysEx, program changes, and unsupported expression controls. A conventional MIDI file does not establish a just-intonation tuning by itself: the Johnston MIDI used during development has no tuning messages. Use its MuseScore file to preserve the stored microtonal pitches exactly.
+
 ## Play a MuseScore file
 
-Drop a MuseScore 3 **.mscz** or **.mscx** file onto the page, or choose **Open score**, then press **Play**. Files remain in the browser. Pause, stop, and seek through the imported performance. No score files are bundled with the app.
+Drop a MuseScore 3 **.mscz** or **.mscx** file onto the page, or choose **Open file**, then press **Play**. Files remain in the browser. Pause, stop, and seek through the imported performance. No score or MIDI files are bundled with the app.
 
-Playback preserves each note’s stored tuning in cents, including pitches absent from the organ. Matching keys light up, while the score panel identifies unavailable pitches and notes outside the selected layout’s range. The default comparison uses standard C; **Use score’s C** can align the virtual organ’s reference to the imported score without changing the score’s pitches.
+MuseScore playback preserves each note’s stored tuning in cents, including pitches absent from the organ, regardless of the MIDI input mapping. Selecting closest-key input does not quantize a MuseScore score. Matching keys light up, while the score panel identifies unavailable pitches and notes outside the selected layout’s range. The default comparison uses standard C; **Use score’s C** can align the virtual organ’s reference to the imported score without changing the score’s pitches.
 
-**Send matching notes to MIDI** is off by default. When enabled with an output selected, only notes available on the selected organ layout are sent, using the chosen output mapping. Unavailable pitches still sound at their original tuning in browser audio. The first version uses a sine tone and simplifies expressive playback; import warnings explain unsupported features. Standard MIDI files are not accepted as score imports in this version. [Score playback details](guide.html#scores)
+**Send matching notes to MIDI** is off by default. When enabled with an output selected, mapped MIDI-file notes or available MuseScore pitches are sent using the independently chosen output mapping. Unavailable MuseScore pitches still sound at their original tuning in browser audio. Playback uses a sine tone and simplifies expressive playback; import warnings explain unsupported features. [File playback details](guide.html#scores)
 
 ## Custom controllers
 
@@ -63,6 +73,7 @@ For UI integration tests, make Puppeteer available to Node and run:
 
 ```sh
 VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-smoke.cjs /path/to/johnston.mscz
+VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-midi-smoke.cjs /path/to/johnston.mid
 ```
 
-The score argument is optional. `CHROME_PATH` can select an installed Chrome executable. The test uses simulated MIDI devices and checks input/output mappings, exact-frequency playback, unavailable notes, drag-and-drop, transport, and mobile layout. Screenshots are written to the system temporary directory.
+The file arguments are optional. `CHROME_PATH` can select an installed Chrome executable. The tests use simulated MIDI devices and check input/output mappings, exact-frequency playback, nearest-key approximation, unavailable notes, drag-and-drop, overlapping-note releases, transport, and mobile layout. Screenshots are written to the system temporary directory.

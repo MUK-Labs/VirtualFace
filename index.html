@@ -42,12 +42,13 @@
           <label class="routing-wide">Input mapping<select id="midi-input-mapping">
             <option value="legacy">Legacy addresses · selected layout</option>
             <option value="layered">Layered JI · version 1</option>
+            <option value="closest">Closest organ key · approximate</option>
           </select></label>
+          <label class="routing-wide">Input channel<select id="midi-input-channel"></select></label>
           <button id="download-mapping" class="control routing-wide" type="button">Download input map (CSV)</button>
         </div>
         <div id="midi-routing" class="midi-routing" hidden>
           <label>Input device<select id="midi-input"></select></label>
-          <label>Input channel<select id="midi-input-channel"></select></label>
           <label>Output device<select id="midi-output"></select></label>
           <label>Output channel<select id="midi-output-channel"></select></label>
           <label class="routing-wide">Output format<select id="midi-output-format">
@@ -78,11 +79,11 @@
     <section id="score-panel" class="score-panel" aria-labelledby="score-heading">
       <div class="score-header">
         <div>
-          <h2 id="score-heading">Drop a MuseScore score to play</h2>
-          <p id="score-status" role="status">Open a MuseScore 3 .mscz or .mscx file. Its stored tuning stays intact; files stay in this tab.</p>
+          <h2 id="score-heading">Drop a MIDI file or MuseScore score to play</h2>
+          <p id="score-status" role="status">MIDI files use the selected input mapping. MuseScore 3 files keep their stored tuning. Files stay in this tab.</p>
         </div>
-        <button id="score-open" class="control" type="button">Open score…</button>
-        <input id="score-file" type="file" accept=".mscz,.mscx" hidden>
+        <button id="score-open" class="control" type="button">Open file…</button>
+        <input id="score-file" type="file" accept=".mid,.midi,.mscz,.mscx" hidden>
       </div>
       <div id="score-controls" hidden>
         <div class="score-transport">
@@ -102,10 +103,10 @@
         <details id="score-report">
           <summary id="score-report-summary">Pitch availability and playback notes</summary>
           <div class="score-report-body">
-            <p class="score-note">Availability compares the selected layout and register within 0.1 cent. Unavailable pitches still sound at the score’s tuning; they are never rounded to organ keys. Hardware assignments remain unverified.</p>
+            <p id="score-report-note" class="score-note">Availability compares the selected layout and register within 0.1 cent. Unavailable MuseScore pitches still sound at the score’s tuning. Hardware assignments remain unverified.</p>
             <ul id="score-warnings"></ul>
             <table class="score-pitch-table">
-              <thead><tr><th>Pitch</th><th>Hz</th><th>First measure</th><th>Organ</th></tr></thead>
+              <thead><tr id="score-pitch-headings"><th>Pitch</th><th>Hz</th><th>First measure</th><th>Organ</th></tr></thead>
               <tbody id="score-pitches"></tbody>
             </table>
           </div>

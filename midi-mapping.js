@@ -45,7 +45,61 @@ function layeredAddress(pitch) {
   return null;
 }
 
-export function createMidiMapping(layout, profile = "legacy") {
+function closestMidiMapping(layout, offsetCents) {
+  if (!Number.isFinite(offsetCents)) throw new Error("The organ reference offset must be finite.");
+  // Compare logarithmic pitches, not frequency differences. Sorting first
+  // makes equal-distance ties consistently choose the lower sounding key.
+  const candidates = layout.keys.map((key) => ({ key, pitch: pitchForKey(key) }))
+    .filter(({ pitch }) => Number.isFinite(pitch))
+    .sort((a, b) => a.pitch - b.pitch || String(a.key.id ?? "").localeCompare(String(b.key.id ?? "")));
+  const groups = [];
+  for (const { key, pitch } of candidates) {
+    const previous = groups.at(-1);
+    if (previous && Math.abs(previous.pitch - pitch) * 100 <= ADDRESS_TOLERANCE_CENTS) previous.keys.push(key);
+    else groups.push({ pitch, keys: [key] });
+  }
+  const entries = [];
+  const byKey = new Map();
+  const shift = offsetCents / 100;
+  for (let note = 0; note < 128 && groups.length; note++) {
+    let best = groups[0];
+    let distance = Math.abs(note - best.pitch - shift);
+    for (const group of groups.slice(1)) {
+      const nextDistance = Math.abs(note - group.pitch - shift);
+      // Permit floating-point roundoff at an exact midpoint, while retaining
+      // the lower key selected first. No octave folding at the range edges.
+      if (nextDistance < distance - 1e-10) {
+        best = group;
+        distance = nextDistance;
+      }
+    }
+    const errorCents = (note - best.pitch - shift) * 100;
+    const entry = {
+      note, channelOffset: 0, pitch: best.pitch, keys: best.keys,
+      targetPitch: note, errorCents,
+      approximate: Math.abs(errorCents) > ADDRESS_TOLERANCE_CENTS,
+    };
+    entries.push(entry);
+    for (const key of entry.keys) {
+      const previous = byKey.get(key);
+      if (!previous || Math.abs(errorCents) < Math.abs(previous.errorCents) - 1e-8) byKey.set(key, entry);
+    }
+  }
+  return {
+    id: "closest",
+    name: "Closest organ key",
+    banks: 1,
+    entries,
+    unmappedKeys: layout.keys.filter((key) => !byKey.has(key)),
+    warnings: groups.length ? [] : ["This layout has no playable pitches to approximate."],
+    lookup: (note, channelOffset) => Number.isInteger(note) && note >= 0 && note <= 127 && channelOffset === 0
+      ? entries[note] : undefined,
+    forKey: (key) => byKey.get(key),
+  };
+}
+
+export function createMidiMapping(layout, profile = "legacy", { offsetCents = 0 } = {}) {
+  if (profile === "closest") return closestMidiMapping(layout, offsetCents);
   if (profile !== "legacy" && profile !== "layered") {
     throw new Error(`Unknown MIDI mapping: ${profile}`);
   }
@@ -88,6 +142,17 @@ export function createMidiMapping(layout, profile = "legacy") {
     lookup: (note, channelOffset) => byAddress.get(addressId(note, channelOffset)),
     forKey: (key) => byKey.get(key),
   };
+}
+
+// Live messages and MIDI-file notes use identical channel/base-channel rules.
+export function resolveMidiInput(mapping, note, channel, inputChannel = "any") {
+  if (!mapping || !Number.isInteger(note) || note < 0 || note > 127
+    || !Number.isInteger(channel) || channel < 1 || channel > 16) return undefined;
+  if (inputChannel === "any") return mapping.banks === 1 ? mapping.lookup(note, 0) : undefined;
+  if (inputChannel === "" || inputChannel === null || inputChannel === undefined) return undefined;
+  const base = Number(inputChannel);
+  if (!Number.isInteger(base) || base < 1 || base > 16) return undefined;
+  return mapping.lookup(note, (channel - base + 16) % 16);
 }
 
 // offsetCents shifts the organ reference for comparison only; the score pitch

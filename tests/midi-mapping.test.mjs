@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createMidiMapping, matchPitch, pitchForKey, LAYER_CENTS } from "../midi-mapping.js";
+import { createMidiMapping, resolveMidiInput, matchPitch, pitchForKey, LAYER_CENTS } from "../midi-mapping.js";
 import { stammLayout } from "../layouts/stamm.js";
 import { vogelLayout } from "../layouts/vogel.js";
 
@@ -87,4 +87,87 @@ test("invalid inputs cannot yield a valid matching address", () => {
   assert.throws(() => createMidiMapping(stammLayout, "unknown"), /Unknown MIDI mapping/);
   assert.equal(matchPitch(stammLayout, Infinity).available, false);
   assert.equal(matchPitch({ keys: [] }, 60).reason, "empty-layout");
+});
+
+const keyAt = (id, pitch) => ({ id, ratio: 2 ** ((pitch - 60) / 12), midiNote: Math.round(pitch) });
+
+test("closest mapping uses cents distance and lower-pitch midpoint ties", () => {
+  // At MIDI 60, 59 and 61 are equally distant in cents. In Hz, 59 would
+  // misleadingly remain nearer even when the upper pitch is less than 61.
+  const lower = keyAt("lower", 59);
+  const upper = keyAt("upper", 60.98);
+  const map = createMidiMapping({ keys: [lower, upper] }, "closest");
+  assert.equal(map.lookup(60, 0).keys[0], upper);
+  assert.ok(Math.abs(map.lookup(60, 0).errorCents + 98) < 1e-8);
+  const equalUpper = keyAt("equal-upper", 61);
+  for (const keys of [[lower, equalUpper], [equalUpper, lower]]) {
+    assert.equal(createMidiMapping({ keys }, "closest").lookup(60, 0).keys[0], lower);
+  }
+});
+
+test("closest mapping covers all MIDI notes and clamps to the available register", () => {
+  const low = keyAt("low", 48.25);
+  const high = keyAt("high", 72.25);
+  const map = createMidiMapping({ keys: [low, high] }, "closest");
+  assert.equal(map.id, "closest");
+  assert.equal(map.banks, 1);
+  assert.equal(map.entries.length, 128);
+  assert.equal(map.lookup(0, 0).keys[0], low);
+  assert.equal(map.lookup(127, 0).keys[0], high);
+  assert.equal(map.lookup(48, 0).pitch, pitchForKey(low));
+  assert.equal(map.lookup(48, 0).targetPitch, 48);
+  assert.equal(map.lookup(48, 0).approximate, true);
+  assert.equal(map.forKey(low).note, 48);
+  assert.equal(map.forKey(high).note, 72);
+});
+
+test("closest mapping applies the organ reference before choosing a key", () => {
+  const c = keyAt("c", 60);
+  const upper = keyAt("upper", 60.8);
+  const layout = { keys: [c, upper] };
+  assert.equal(createMidiMapping(layout, "closest").lookup(60, 0).keys[0], c);
+  const map = createMidiMapping(layout, "closest", { offsetCents: -70 });
+  const entry = map.lookup(60, 0);
+  assert.equal(entry.keys[0], upper);
+  assert.equal(entry.pitch, pitchForKey(upper), "reference must not be baked into entry.pitch");
+  assert.ok(Math.abs(entry.errorCents + 10) < 1e-8);
+});
+
+test("closest mapping keeps equal-pitch aliases and marks unreachable keys", () => {
+  const c = keyAt("c", 60);
+  const alias = keyAt("c-alias", 60);
+  const nearby = keyAt("nearby", 60.1);
+  const cSharp = keyAt("c-sharp", 61);
+  const map = createMidiMapping({ keys: [alias, nearby, cSharp, c] }, "closest");
+  assert.deepEqual(map.lookup(60, 0).keys, [c, alias]);
+  assert.equal(map.lookup(60, 0).approximate, false);
+  assert.equal(map.forKey(c), map.forKey(alias));
+  assert.equal(map.forKey(nearby), undefined);
+  assert.deepEqual(map.unmappedKeys, [nearby]);
+});
+
+test("closest mapping rejects invalid inputs and handles empty layouts", () => {
+  const map = createMidiMapping(stammLayout, "closest");
+  for (const note of [-1, 128, 60.5, NaN, Infinity, "60"]) assert.equal(map.lookup(note, 0), undefined);
+  assert.equal(map.lookup(60, 1), undefined);
+  assert.equal(map.lookup(60, -1), undefined);
+  assert.throws(() => createMidiMapping(stammLayout, "closest", { offsetCents: NaN }), /finite/);
+  const empty = createMidiMapping({ keys: [] }, "closest");
+  assert.equal(empty.entries.length, 0);
+  assert.equal(empty.lookup(60, 0), undefined);
+  assert.equal(empty.warnings.length, 1);
+});
+
+test("live and file input share channel filters and wrapped base-channel banks", () => {
+  const closest = createMidiMapping(stammLayout, "closest");
+  assert.equal(resolveMidiInput(closest, 60, 16), closest.lookup(60, 0));
+  assert.equal(resolveMidiInput(closest, 60, 8, "8"), closest.lookup(60, 0));
+  assert.equal(resolveMidiInput(closest, 60, 9, "8"), undefined);
+  const legacy = createMidiMapping(stammLayout, "legacy");
+  const secondBank = legacy.entries.find((entry) => entry.channelOffset === 1);
+  assert.equal(resolveMidiInput(legacy, secondBank.note, 1, "16"), secondBank);
+  assert.equal(resolveMidiInput(legacy, secondBank.note, 1, "any"), undefined);
+  for (const channel of [0, 17, 1.5, "1", NaN]) assert.equal(resolveMidiInput(closest, 60, channel), undefined);
+  for (const base of ["", null, 0, 17, "bad", 1.5]) assert.equal(resolveMidiInput(closest, 60, 1, base), undefined);
+  assert.equal(resolveMidiInput(closest, "60", 1), undefined);
 });
