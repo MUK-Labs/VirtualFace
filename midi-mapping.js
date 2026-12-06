@@ -45,7 +45,9 @@ function layeredAddress(pitch) {
   return null;
 }
 
-function closestMidiMapping(layout, offsetCents) {
+// Reuse the physical pitch inventory for both integer MIDI addresses and
+// fractional score pitches. The reference offset affects comparison only.
+export function createClosestPitchResolver(layout, { offsetCents = 0 } = {}) {
   if (!Number.isFinite(offsetCents)) throw new Error("The organ reference offset must be finite.");
   // Compare logarithmic pitches, not frequency differences. Sorting first
   // makes equal-distance ties consistently choose the lower sounding key.
@@ -58,14 +60,13 @@ function closestMidiMapping(layout, offsetCents) {
     if (previous && Math.abs(previous.pitch - pitch) * 100 <= ADDRESS_TOLERANCE_CENTS) previous.keys.push(key);
     else groups.push({ pitch, keys: [key] });
   }
-  const entries = [];
-  const byKey = new Map();
   const shift = offsetCents / 100;
-  for (let note = 0; note < 128 && groups.length; note++) {
+  return (targetPitch) => {
+    if (!Number.isFinite(targetPitch) || !groups.length) return undefined;
     let best = groups[0];
-    let distance = Math.abs(note - best.pitch - shift);
+    let distance = Math.abs(targetPitch - best.pitch - shift);
     for (const group of groups.slice(1)) {
-      const nextDistance = Math.abs(note - group.pitch - shift);
+      const nextDistance = Math.abs(targetPitch - group.pitch - shift);
       // Permit floating-point roundoff at an exact midpoint, while retaining
       // the lower key selected first. No octave folding at the range edges.
       if (nextDistance < distance - 1e-10) {
@@ -73,12 +74,24 @@ function closestMidiMapping(layout, offsetCents) {
         distance = nextDistance;
       }
     }
-    const errorCents = (note - best.pitch - shift) * 100;
-    const entry = {
-      note, channelOffset: 0, pitch: best.pitch, keys: best.keys,
-      targetPitch: note, errorCents,
+    const errorCents = (targetPitch - best.pitch - shift) * 100;
+    return {
+      pitch: best.pitch, keys: best.keys, nearestKey: best.keys[0],
+      targetPitch, errorCents,
       approximate: Math.abs(errorCents) > ADDRESS_TOLERANCE_CENTS,
     };
+  };
+}
+
+function closestMidiMapping(layout, offsetCents) {
+  const resolvePitch = createClosestPitchResolver(layout, { offsetCents });
+  const entries = [];
+  const byKey = new Map();
+  for (let note = 0; note < 128; note++) {
+    const resolved = resolvePitch(note);
+    if (!resolved) break;
+    const entry = { ...resolved, note, channelOffset: 0 };
+    const { errorCents } = entry;
     entries.push(entry);
     for (const key of entry.keys) {
       const previous = byKey.get(key);
@@ -91,7 +104,7 @@ function closestMidiMapping(layout, offsetCents) {
     banks: 1,
     entries,
     unmappedKeys: layout.keys.filter((key) => !byKey.has(key)),
-    warnings: groups.length ? [] : ["This layout has no playable pitches to approximate."],
+    warnings: entries.length ? [] : ["This layout has no playable pitches to approximate."],
     lookup: (note, channelOffset) => Number.isInteger(note) && note >= 0 && note <= 127 && channelOffset === 0
       ? entries[note] : undefined,
     forKey: (key) => byKey.get(key),

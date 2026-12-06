@@ -35,9 +35,13 @@ Import warnings identify ignored performance data, including pitch bend, tuning 
 
 Drop a MuseScore 3 **.mscz** or **.mscx** file onto the page, or choose **Open file**, then press **Play**. Files remain in the browser. Pause, stop, and seek through the imported performance. No score or MIDI files are bundled with the app.
 
-MuseScore playback preserves each note’s stored tuning in cents, including pitches absent from the organ, regardless of the MIDI input mapping. Selecting closest-key input does not quantize a MuseScore score. Matching keys light up, while the score panel identifies unavailable pitches and notes outside the selected layout’s range. The default comparison uses standard C; **Use score’s C** can align the virtual organ’s reference to the imported score without changing the score’s pitches.
+Use **MuseScore playback** to compare **Original tuning**, the default for each newly opened score, with **Closest organ key**. Original tuning plays each note’s stored pitch, including pitches absent from the organ. Closest organ key chooses the nearest pitch in the selected layout directly from the score’s fractional tuning, without first rounding to a MIDI note. It uses the organ reference offset and clamps notes beyond the register to its lowest or highest key. The MIDI input mapping remains independent and applies only to live MIDI and MIDI files.
 
-**Send matching notes to MIDI** is off by default. When enabled with an output selected, mapped MIDI-file notes or available MuseScore pitches are sent using the independently chosen output mapping. Unavailable MuseScore pitches still sound at their original tuning in browser audio. Playback uses a sine tone and simplifies expressive playback; import warnings explain unsupported features. [File playback details](guide.html#scores)
+Switch modes while playing to hear the comparison at the same position; held notes are released and restarted at the new pitches. Switching while paused keeps playback paused. The report retains the original unavailable pitches and shows each approximation’s original pitch, played organ pitch, and change in cents. Played organ keys light up.
+
+The default comparison uses standard C; **Use score’s C** aligns the virtual organ’s reference to the imported score. This affects organ availability and closest-key playback, while Original tuning and the stored score pitches remain unchanged.
+
+**Send matching notes to MIDI** is off by default. When enabled with an output selected, Original tuning sends only available MuseScore pitches; Closest organ key sends the chosen organ keys, including approximations of unavailable original pitches. Mapped MIDI-file notes can also be sent. All use the independently chosen output mapping and require a valid output address. Playback uses a sine tone and simplifies expressive playback; import warnings explain unsupported features. [File playback details](guide.html#scores)
 
 ## Custom controllers
 
@@ -74,6 +78,7 @@ For UI integration tests, make Puppeteer available to Node and run:
 ```sh
 VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-smoke.cjs /path/to/johnston.mscz
 VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-midi-smoke.cjs /path/to/johnston.mid
+VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-score-comparison.cjs /path/to/johnston.mscz
 ```
 
-The file arguments are optional. `CHROME_PATH` can select an installed Chrome executable. The tests use simulated MIDI devices and check input/output mappings, exact-frequency playback, nearest-key approximation, unavailable notes, drag-and-drop, overlapping-note releases, transport, and mobile layout. Screenshots are written to the system temporary directory.
+The file arguments are optional. `CHROME_PATH` can select an installed Chrome executable. The tests use simulated MIDI devices and check input/output mappings, exact-frequency playback, nearest-key approximation, unavailable notes, drag-and-drop, overlapping-note releases, transport, and mobile layout. The MuseScore comparison tests also check A/B switching while playing, paused, and ended, including playhead continuity, held-note releases, reference and layout changes, and independent MIDI mappings. Screenshots are written to the system temporary directory.

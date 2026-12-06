@@ -1,8 +1,8 @@
 import { readScoreFile } from "./score-import.js";
 import { readMidiFile } from "./midi-file.js";
 import { mapMidiScore } from "./file-mapping.js";
+import { mapMuseScore } from "./score-mapping.js";
 import { ScorePlayer } from "./score-player.js";
-import { matchPitch } from "./midi-mapping.js";
 
 const names = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 const hz = (pitch) => 440 * 2 ** ((pitch - 69) / 12);
@@ -27,7 +27,7 @@ export class ScorePanel {
     this.matches = new Map();
     this.active = new Map();
     this.request = 0;
-    const ids = ["panel", "heading", "status", "open", "file", "controls", "play", "stop", "seek", "time", "reference", "reference-info", "coverage", "active", "report-summary", "report-note", "pitch-headings", "warnings", "pitches", "midi"];
+    const ids = ["panel", "heading", "status", "open", "file", "controls", "play", "stop", "seek", "time", "reference", "reference-info", "coverage", "active", "report-summary", "report-note", "pitch-headings", "warnings", "pitches", "midi", "playback-choice", "playback-mode"];
     this.ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(`score-${id}`)]));
     this.ui.organReference = document.getElementById("organ-reference");
     this.player = new ScorePlayer({
@@ -67,6 +67,9 @@ export class ScorePanel {
     });
     this.ui.reference.addEventListener("click", () => this.setReference(this.scoreC));
     this.ui.midi.addEventListener("change", () => this.player.pause());
+    this.ui["playback-mode"].addEventListener("change", () => {
+      if (this.score?.kind !== "midi") this.refresh({ resume: true });
+    });
     let dragDepth = 0;
     document.addEventListener("dragenter", (event) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
@@ -112,6 +115,8 @@ export class ScorePanel {
       this.player.load(score);
       this.score = score;
       this.fileName = file.name;
+      this.ui["playback-choice"].hidden = score.kind === "midi";
+      this.ui["playback-mode"].value = "original";
       this.ui.heading.textContent = score.title || file.name;
       this.ui.controls.hidden = false;
       this.ui.seek.max = score.duration;
@@ -141,39 +146,56 @@ export class ScorePanel {
     this.refresh();
   }
 
-  refresh() {
+  refresh({ resume = false } = {}) {
     if (!this.score) return;
+    const wasPlaying = this.player.state === "playing";
     this.player.pause();
     if (this.score.kind === "midi") {
       this.refreshMidiFile();
       return;
     }
-    this.ui.status.textContent = `${this.fileName} · ${this.score.notes.length} played notes · Original tuning preserved`;
-    this.setReportHeadings(["Pitch", "Hz", "First measure", "Organ"]);
-    this.ui["report-note"].textContent = "Availability compares the selected layout and register within 0.1 cent. Unavailable MuseScore pitches still sound at the score’s tuning; the MIDI input mapping does not change them. Hardware assignments remain unverified.";
+    const position = this.player.position;
     const layout = this.getLayout();
+    const mode = this.ui["playback-mode"].value;
+    const closest = mode === "closest";
+    const { score, report } = mapMuseScore(this.score, layout, { mode, offsetCents: this.referenceOffset });
+    this.player.load(score);
+    this.player.seek(position);
+    this.ui.status.textContent = `${this.fileName} · ${score.notes.length} played notes · ${closest ? "Closest organ key" : "Original tuning preserved"}`;
+    this.setReportHeadings(["Score pitch / Hz", "Closest organ key / Hz", "Organ shift", "First measure"]);
+    this.ui["report-note"].textContent = `The table compares the stored score pitch with its nearest organ key; positive shifts raise the pitch. ${closest ? "Playback uses those organ keys, including range-edge keys for notes outside the register." : "Playback uses the score’s original pitches, including unavailable ones."} Matching is reported within 0.1 cent. Hardware assignments remain unverified.`;
     const groups = new Map();
     this.matches.clear();
     let available = 0;
-    for (const note of this.score.notes) {
-      const id = Math.round(note.pitch * 10000);
-      if (!groups.has(id)) groups.set(id, { note, count: 0, match: matchPitch(layout, note.pitch, { offsetCents: this.referenceOffset }) });
-      const group = groups.get(id);
-      group.count++;
-      this.matches.set(note.id, group.match);
-      if (group.match.available) available++;
+    let outside = 0;
+    for (const item of report) {
+      const { sourceNote, originalMatch, entry } = item;
+      const id = Math.round(sourceNote.pitch * 10000);
+      if (!groups.has(id)) groups.set(id, item);
+      this.matches.set(sourceNote.id, closest
+        ? { available: Boolean(entry), keys: entry?.keys ?? [], nearestKey: entry?.keys[0] }
+        : originalMatch);
+      if (originalMatch.available) available++;
+      if (originalMatch.reason === "out-of-range") outside++;
     }
-    const missing = [...groups.values()].filter((group) => !group.match.available);
-    this.ui.coverage.textContent = `${available} of ${this.score.notes.length} notes available on ${layout.name}. ${missing.length} distinct pitches unavailable; all still play at their original tuning.`;
-    this.ui["reference-info"].textContent = `Organ C4: ${hz(60 + this.referenceOffset / 100).toFixed(3)} Hz. This sets the virtual organ’s reference and the availability comparison; the score’s pitches never change.`;
-    this.ui["report-summary"].textContent = `Pitch availability (${missing.length} unavailable) and playback notes`;
+    const missing = [...groups.values()].filter((item) => !item.originalMatch.available);
+    this.ui.coverage.textContent = closest
+      ? `${score.notes.length} of ${this.score.notes.length} notes played on ${layout.name}. ${available} already match within 0.1 cent; ${score.notes.length - available} approximated. ${outside} notes use range-edge keys.${score.notes.length < this.score.notes.length ? " Notes without an organ key are skipped." : ""}`
+      : `${available} of ${this.score.notes.length} notes available on ${layout.name}. ${missing.length} distinct pitches unavailable; all still play at their original tuning.`;
+    this.ui["reference-info"].textContent = `Organ C4: ${hz(60 + this.referenceOffset / 100).toFixed(3)} Hz. This sets the organ side of the comparison. Original tuning always returns to the score’s stored pitches.`;
+    this.ui["report-summary"].textContent = `Original / organ pitch comparison (${missing.length} unavailable on organ) and playback notes`;
     const fragment = document.createDocumentFragment();
-    for (const { note, match } of [...groups.values()].sort((a, b) => a.note.pitch - b.note.pitch)) {
+    for (const { sourceNote: note, originalMatch, entry } of [...groups.values()].sort((a, b) => a.sourceNote.pitch - b.sourceNote.pitch)) {
       const tr = document.createElement("tr");
-      tr.classList.toggle("pitch-unavailable", !match.available);
-      const nearestDelta = Number.isFinite(match.errorCents) ? `; score ${match.errorCents >= 0 ? "+" : ""}${match.errorCents.toFixed(2)}¢ from nearest key` : "";
-      const reason = match.reason === "out-of-range" ? "Outside register" : "No matching tuning";
-      for (const text of [pitchLabel(note.pitch), hz(note.pitch).toFixed(3), String(note.measure), match.available ? `Available · ${match.keys[0].label}` : `${reason}${nearestDelta}`]) {
+      tr.classList.toggle("pitch-unavailable", !originalMatch.available);
+      const organPitch = entry ? entry.pitch + this.referenceOffset / 100 : null;
+      const shift = entry ? (organPitch - note.pitch) * 100 : null;
+      const edge = originalMatch.reason === "out-of-range" ? " · range edge" : "";
+      for (const text of [
+        `${pitchLabel(note.pitch)} · ${hz(note.pitch).toFixed(3)} Hz${originalMatch.available ? "" : " · unavailable"}`,
+        entry ? `${entry.keys[0].label} · ${pitchLabel(organPitch)} · ${hz(organPitch).toFixed(3)} Hz${edge}` : "No organ key",
+        shift === null ? "—" : `${shift >= 0 ? "+" : ""}${shift.toFixed(2)}¢`, String(note.measure),
+      ]) {
         const td = document.createElement("td");
         td.textContent = text;
         tr.append(td);
@@ -182,6 +204,7 @@ export class ScorePanel {
     }
     this.ui.pitches.replaceChildren(fragment);
     this.showWarnings();
+    if (resume && wasPlaying && this.player.position < this.player.duration) this.player.play();
   }
 
   setReportHeadings(labels) {
@@ -257,7 +280,12 @@ export class ScorePanel {
     if (this.ui.midi.checked && keys.length) this.onMidiOn(id, note, keys, match.nearestKey);
     const chip = document.createElement("span");
     chip.className = `score-pitch ${keys.length ? "" : "is-unavailable"}`;
-    chip.textContent = `${this.score.kind === "midi" ? `Ch. ${note.channel} · ${note.midiNote} → ` : ""}${pitchLabel(note.pitch)}${keys.length ? "" : " · unavailable"}`;
+    const comparison = this.score.kind !== "midi" && this.ui["playback-mode"].value === "closest";
+    const shift = comparison ? (note.pitch - note.originalPitch) * 100 : 0;
+    chip.classList.toggle("is-approximate", Math.abs(shift) > 0.1);
+    chip.textContent = comparison
+      ? `${pitchLabel(note.originalPitch)} → ${pitchLabel(note.pitch)} (${shift >= 0 ? "+" : ""}${shift.toFixed(2)}¢)`
+      : `${this.score.kind === "midi" ? `Ch. ${note.channel} · ${note.midiNote} → ` : ""}${pitchLabel(note.pitch)}${keys.length ? "" : " · unavailable"}`;
     this.ui.active.append(chip);
     this.active.set(note.id, { keys, chip });
   }

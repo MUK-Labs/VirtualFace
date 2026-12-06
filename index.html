@@ -80,7 +80,7 @@
       <div class="score-header">
         <div>
           <h2 id="score-heading">Drop a MIDI file or MuseScore score to play</h2>
-          <p id="score-status" role="status">MIDI files use the selected input mapping. MuseScore 3 files keep their stored tuning. Files stay in this tab.</p>
+          <p id="score-status" role="status">MIDI files use the selected input mapping. Compare MuseScore 3 tuning with the nearest organ keys. Files stay in this tab.</p>
         </div>
         <button id="score-open" class="control" type="button">Open file…</button>
         <input id="score-file" type="file" accept=".mid,.midi,.mscz,.mscx" hidden>
@@ -93,6 +93,12 @@
           <output id="score-time">0:00 / 0:00</output>
         </div>
         <div class="score-options">
+          <label id="score-playback-choice" hidden>MuseScore playback
+            <select id="score-playback-mode">
+              <option value="original">Original tuning</option>
+              <option value="closest">Closest organ key</option>
+            </select>
+          </label>
           <label>Organ reference C offset <input id="organ-reference" type="number" min="-1200" max="1200" step="0.001" value="0"> ¢</label>
           <button id="score-reference" class="control" type="button" hidden>Use score’s C</button>
           <label><input id="score-midi" type="checkbox"> Send matching notes to MIDI</label>

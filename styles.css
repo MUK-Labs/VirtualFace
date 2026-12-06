@@ -434,13 +434,14 @@ h1 { margin: .25rem 0 .15rem; font-size: clamp(1.1rem, 3vw, 1.8rem); font-weight
 .score-options { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin-top: .55rem; font-size: .77rem; }
 .score-options label { display: inline-flex; align-items: center; gap: .35rem; }
 .score-options input[type="number"] { width: 5.5rem; background: #151513; color: inherit; border: 1px solid #41413d; border-radius: .3rem; padding: .35rem; }
+.score-options select { min-width: 0; background: #151513; color: inherit; border: 1px solid #41413d; border-radius: .3rem; padding: .35rem; font: inherit; }
 .score-options input[type="checkbox"] { accent-color: var(--accent); }
 .score-options .control { min-height: 2rem; font-size: .75rem; }
 .score-note, .score-coverage { margin: .45rem 0; color: var(--muted); font-size: .76rem; line-height: 1.4; }
 .score-coverage { color: #d7eddd; }
 .score-active { display: flex; flex-wrap: wrap; align-content: start; gap: .3rem; height: 2.8rem; overflow-y: auto; }
 .score-pitch { padding: .2rem .4rem; border: 1px solid #497e59; border-radius: .3rem; font: .72rem ui-monospace, monospace; color: var(--accent); }
-.score-pitch.is-unavailable { color: #ffc98c; border-color: #9c713e; background: #241a10; }
+.score-pitch.is-unavailable, .score-pitch.is-approximate { color: #ffc98c; border-color: #9c713e; background: #241a10; }
 #score-report { font-size: .77rem; }
 #score-report summary { cursor: pointer; color: #cfcec8; padding: .3rem 0; }
 .score-report-body { overflow-x: auto; padding: .2rem 0 .4rem; }
@@ -448,7 +449,7 @@ h1 { margin: .25rem 0 .15rem; font-size: clamp(1.1rem, 3vw, 1.8rem); font-weight
 .score-pitch-table { width: 100%; border-collapse: collapse; text-align: left; }
 .score-pitch-table th, .score-pitch-table td { padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
 .score-pitch-table .pitch-unavailable { color: #ffc98c; }
-.score-panel input:focus-visible, .score-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.score-panel input:focus-visible, .score-panel select:focus-visible, .score-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .is-fullscreen .score-panel { display: none; }
 @media (max-width: 600px) {
   .score-panel { max-height: 45dvh; }
