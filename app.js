@@ -213,7 +213,6 @@ function renderMidi(state) {
   setOptions(outputDevice, [none, ...state.outputs], state.outputId);
   outputChannel.value = String(state.outputChannel);
   outputConnected = connected && state.outputId !== none.id;
-  outputChannel.disabled = !outputConnected;
   refreshKeyAddresses();
 }
 
@@ -338,6 +337,7 @@ function updateOutput() {
   });
   refreshMidiMapping();
   refreshKeyAddresses();
+  scorePanel?.refreshExport();
 }
 for (const control of [outputDevice, outputChannel, outputFormat, voiceRouting, bendRange]) {
   control.addEventListener("change", updateOutput);
@@ -712,6 +712,11 @@ scorePanel = new ScorePanel({
   sine,
   getLayout: () => layout,
   getMidiInput: () => ({ mapping: inputMap, inputChannel: inputChannel.value }),
+  getMidiOutput: () => ({ mapping: outputMap, format: outputFormat.value, baseChannel: Number(outputChannel.value) }),
+  onOutputSettings: () => {
+    openPanel(true);
+    outputFormat.focus();
+  },
   onHighlight: setHighlights,
   onMidiOn: (id, note, keys, nearestKey) => {
     if (!outputConnected) showMidiWarning("Choose a MIDI output device to send score notes.");

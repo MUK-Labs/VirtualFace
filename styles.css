@@ -439,6 +439,8 @@ h1 { margin: .25rem 0 .15rem; font-size: clamp(1.1rem, 3vw, 1.8rem); font-weight
 .score-options .control { min-height: 2rem; font-size: .75rem; }
 .score-note, .score-coverage { margin: .45rem 0; color: var(--muted); font-size: .76rem; line-height: 1.4; }
 .score-coverage { color: #d7eddd; }
+#score-export-section { margin: .5rem 0; }
+#score-export-missing { padding-left: 1.2rem; color: #ffc98c; }
 .score-active { display: flex; flex-wrap: wrap; align-content: start; gap: .3rem; height: 2.8rem; overflow-y: auto; }
 .score-pitch { padding: .2rem .4rem; border: 1px solid #497e59; border-radius: .3rem; font: .72rem ui-monospace, monospace; color: var(--accent); }
 .score-pitch.is-unavailable, .score-pitch.is-approximate { color: #ffc98c; border-color: #9c713e; background: #241a10; }

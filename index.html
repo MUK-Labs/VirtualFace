@@ -46,16 +46,12 @@
           </select></label>
           <label class="routing-wide">Input channel<select id="midi-input-channel"></select></label>
           <button id="download-mapping" class="control routing-wide" type="button">Download input map (CSV)</button>
-        </div>
-        <div id="midi-routing" class="midi-routing" hidden>
-          <label>Input device<select id="midi-input"></select></label>
-          <label>Output device<select id="midi-output"></select></label>
-          <label>Output channel<select id="midi-output-channel"></select></label>
           <label class="routing-wide">Output format<select id="midi-output-format">
             <option value="raw">Legacy key addresses</option>
             <option value="layered">Layered JI · version 1</option>
             <option value="tuned">Note + pitch bend</option>
           </select></label>
+          <label class="routing-wide">Output base channel<select id="midi-output-channel"></select></label>
           <label class="tuned-option" hidden>Voice routing<select id="midi-voice-routing">
             <option value="poly">Multiple channels</option>
             <option value="single">Single channel</option>
@@ -67,6 +63,10 @@
             <option value="24">±24 semitones</option>
             <option value="48">±48 semitones</option>
           </select></label>
+        </div>
+        <div id="midi-routing" class="midi-routing" hidden>
+          <label>Input device<select id="midi-input"></select></label>
+          <label>Output device<select id="midi-output"></select></label>
         </div>
         <p class="mapping-note" id="midi-mapping">VirtualFace uses its own note map. Focus or hover over a key to see its MIDI address.</p>
         <p id="midi-warning" class="midi-warning" role="status" hidden></p>
@@ -105,6 +105,14 @@
         </div>
         <p id="score-reference-info" class="score-note"></p>
         <p id="score-coverage" class="score-coverage" role="status"></p>
+        <div id="score-export-section" hidden>
+          <div class="score-options">
+            <button id="score-export-midi" class="control" type="button" disabled aria-describedby="score-export-status">Export closest-key MIDI</button>
+            <button id="score-export-settings" class="control" type="button">Output settings…</button>
+          </div>
+          <p id="score-export-status" class="score-note" role="status"></p>
+          <ul id="score-export-missing" class="score-note" hidden></ul>
+        </div>
         <div id="score-active" class="score-active" aria-label="Sounding score pitches"></div>
         <details id="score-report">
           <summary id="score-report-summary">Pitch availability and playback notes</summary>

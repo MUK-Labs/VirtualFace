@@ -2,6 +2,7 @@ import { readScoreFile } from "./score-import.js";
 import { readMidiFile } from "./midi-file.js";
 import { mapMidiScore } from "./file-mapping.js";
 import { mapMuseScore } from "./score-mapping.js";
+import { exportClosestMidi } from "./midi-export.js";
 import { ScorePlayer } from "./score-player.js";
 
 const names = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
@@ -14,10 +15,11 @@ const pitchLabel = (pitch) => {
 };
 
 export class ScorePanel {
-  constructor({ sine, getLayout, getMidiInput, onHighlight, onMidiOn, onMidiOff, onReferenceChange }) {
+  constructor({ sine, getLayout, getMidiInput, getMidiOutput, onOutputSettings, onHighlight, onMidiOn, onMidiOff, onReferenceChange }) {
     this.sine = sine;
     this.getLayout = getLayout;
     this.getMidiInput = getMidiInput;
+    this.getMidiOutput = getMidiOutput;
     this.onHighlight = onHighlight;
     this.onMidiOn = onMidiOn;
     this.onMidiOff = onMidiOff;
@@ -27,7 +29,7 @@ export class ScorePanel {
     this.matches = new Map();
     this.active = new Map();
     this.request = 0;
-    const ids = ["panel", "heading", "status", "open", "file", "controls", "play", "stop", "seek", "time", "reference", "reference-info", "coverage", "active", "report-summary", "report-note", "pitch-headings", "warnings", "pitches", "midi", "playback-choice", "playback-mode"];
+    const ids = ["panel", "heading", "status", "open", "file", "controls", "play", "stop", "seek", "time", "reference", "reference-info", "coverage", "active", "report-summary", "report-note", "pitch-headings", "warnings", "pitches", "midi", "playback-choice", "playback-mode", "export-section", "export-midi", "export-settings", "export-status", "export-missing"];
     this.ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(`score-${id}`)]));
     this.ui.organReference = document.getElementById("organ-reference");
     this.player = new ScorePlayer({
@@ -70,6 +72,8 @@ export class ScorePanel {
     this.ui["playback-mode"].addEventListener("change", () => {
       if (this.score?.kind !== "midi") this.refresh({ resume: true });
     });
+    this.ui["export-midi"].addEventListener("click", () => this.downloadMidi());
+    this.ui["export-settings"].addEventListener("click", onOutputSettings);
     let dragDepth = 0;
     document.addEventListener("dragenter", (event) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
@@ -204,7 +208,65 @@ export class ScorePanel {
     }
     this.ui.pitches.replaceChildren(fragment);
     this.showWarnings();
+    this.refreshExport();
     if (resume && wasPlaying && this.player.position < this.player.duration) this.player.play();
+  }
+
+  refreshExport() {
+    this.exportResult = null;
+    this.ui["export-midi"].disabled = true;
+    this.ui["export-missing"].replaceChildren();
+    this.ui["export-missing"].hidden = true;
+    this.ui["export-section"].hidden = !this.score || this.score.kind === "midi";
+    if (this.ui["export-section"].hidden) return;
+    const { mapping, format, baseChannel } = this.getMidiOutput();
+    if (format === "tuned") {
+      this.ui["export-status"].textContent = "Choose Legacy key addresses or Layered JI in Output settings to export without pitch bend.";
+      return;
+    }
+    try {
+      const layout = this.getLayout();
+      const result = exportClosestMidi(this.score, layout, { mapping, baseChannel, offsetCents: this.referenceOffset });
+      const destination = `${mapping.name}, base channel ${baseChannel}`;
+      if (result.missing.length) {
+        const groups = new Map();
+        for (const { sourceNote, key } of result.missing) {
+          const id = key?.id ?? "no-key";
+          if (!groups.has(id)) groups.set(id, { key, sourceNote, count: 0 });
+          groups.get(id).count++;
+        }
+        this.ui["export-status"].textContent = `Cannot export ${destination}: ${result.missing.length} notes have no output address. Choose a mapping that addresses the keys below; no notes will be omitted.`;
+        this.ui["export-missing"].replaceChildren(...[...groups.values()].map(({ key, sourceNote, count }) => {
+          const item = document.createElement("li");
+          item.textContent = `${key?.label ?? key?.id ?? "No playable organ key"} · ${count} notes · first measure ${sourceNote.measure ?? "—"}`;
+          return item;
+        }));
+        this.ui["export-missing"].hidden = false;
+        return;
+      }
+      const stem = this.fileName.replace(/\.[^.]+$/, "").replace(/[^\p{L}\p{N}._-]+/gu, "-") || "score";
+      this.exportName = `${stem}-closest-${layout.id}-${mapping.id}-ch${baseChannel}.mid`;
+      this.exportResult = result;
+      this.ui["export-midi"].disabled = !result.bytes;
+      this.ui["export-status"].textContent = `${destination} · ${result.noteCount} key attacks from ${this.score.notes.length} score notes · no pitch bend. Exports the closest-key version in either playback mode. ${result.warnings.join(" ")} The organ must use this mapping and reference tuning; the file selects keys without retuning them.`;
+    } catch (error) {
+      this.ui["export-status"].textContent = `Cannot export MIDI: ${error.message}`;
+    }
+  }
+
+  downloadMidi() {
+    // Recompute from the source and current settings, without changing playback.
+    this.refreshExport();
+    if (!this.exportResult?.bytes) return;
+    const url = URL.createObjectURL(new Blob([this.exportResult.bytes], { type: "audio/midi" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = this.exportName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.ui["export-status"].textContent = `Downloaded ${this.exportName}. ${this.ui["export-status"].textContent}`;
   }
 
   setReportHeadings(labels) {
@@ -224,6 +286,7 @@ export class ScorePanel {
   }
 
   refreshMidiFile() {
+    this.refreshExport();
     const { mapping, inputChannel } = this.getMidiInput();
     const position = this.player.position;
     const { score, report } = mapMidiScore(this.score, mapping, { inputChannel, offsetCents: this.referenceOffset });

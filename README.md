@@ -19,7 +19,7 @@ Choose **Legacy addresses · selected layout** to keep the existing Vogel or Sta
 
 Closest-key mapping compares absolute pitches in cents, including the organ reference offset. Notes below or above the available register go to the lowest or highest key, with no octave folding. Exact midpoint ties choose the lower pitch, and equal-pitch keys light together. **Any channel**, selected when switching to this profile, treats every channel as conventional pitches; selecting a specific channel filters the input.
 
-Output is independent: choose legacy addresses, layered addresses, or **Note + pitch bend**. **Download input map (CSV)** exports the selected input addresses and frequencies. Layered v1 merges equal-pitch keys and has one unsupported C variant because that note has seventeen variants but MIDI supplies sixteen channels. The interface reports these positions; legacy addressing retains them all. Layer numbers after the Pythagorean reference layer do not mean a uniform cents shift.
+Output is independent: choose legacy addresses, layered addresses, or **Note + pitch bend**. The output format and base channel can also be chosen without device permission for file export. **Download input map (CSV)** exports the selected input addresses and frequencies. Layered v1 merges equal-pitch keys and has one unsupported C variant because that note has seventeen variants but MIDI supplies sixteen channels. The interface reports these positions; legacy addressing retains them all. Layer numbers after the Pythagorean reference layer do not mean a uniform cents shift.
 
 These are VirtualFace mappings. **The physical organ’s hardware map remains unverified.** A receiver using either address-based output must implement the same mapping and tuning. [MIDI setup and mapping details](guide.html#midi)
 
@@ -42,6 +42,14 @@ Switch modes while playing to hear the comparison at the same position; held not
 The default comparison uses standard C; **Use score’s C** aligns the virtual organ’s reference to the imported score. This affects organ availability and closest-key playback, while Original tuning and the stored score pitches remain unchanged.
 
 **Send matching notes to MIDI** is off by default. When enabled with an output selected, Original tuning sends only available MuseScore pitches; Closest organ key sends the chosen organ keys, including approximations of unavailable original pitches. Mapped MIDI-file notes can also be sent. All use the independently chosen output mapping and require a valid output address. Playback uses a sine tone and simplifies expressive playback; import warnings explain unsupported features. [File playback details](guide.html#scores)
+
+## Export the closest-key version
+
+With a MuseScore file loaded, choose **Legacy key addresses** or **Layered JI · version 1** and the **Output base channel** in the MIDI panel, then choose **Export closest-key MIDI**. No MIDI connection or device permission is needed. The export always uses the closest keys in the current layout at the current organ reference, even while the playback selector is on Original tuning. It leaves the imported score and playback position unchanged.
+
+The downloaded `.mid` contains key addresses without pitch bend, tuning SysEx, or program changes. The receiving organ must use the selected mapping, base channel, and reference tuning; changing VirtualFace’s reference affects which keys are chosen but does not retune the hardware. Export is disabled for **Note + pitch bend**, or when any chosen key has no address in the selected output mapping. The report lists those keys so an incomplete performance is not silently exported.
+
+The file preserves the imported performance’s timing, velocities, and trailing rest. Overlapping notes that select the same channel and key become one held note until the last release, matching address-based organ playback; the export report gives the merged count. Separate and adjacent attacks remain separate. The format 0 file encodes the performed timeline at a fixed tempo, so audible tempo changes are retained without reproducing the score’s notation tempo map.
 
 ## Custom controllers
 
@@ -79,6 +87,7 @@ For UI integration tests, make Puppeteer available to Node and run:
 VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-smoke.cjs /path/to/johnston.mscz
 VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-midi-smoke.cjs /path/to/johnston.mid
 VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-score-comparison.cjs /path/to/johnston.mscz
+VIRTUALFACE_URL=http://localhost:8000/ node tests/browser-midi-export.cjs /path/to/johnston.mscz
 ```
 
-The file arguments are optional. `CHROME_PATH` can select an installed Chrome executable. The tests use simulated MIDI devices and check input/output mappings, exact-frequency playback, nearest-key approximation, unavailable notes, drag-and-drop, overlapping-note releases, transport, and mobile layout. The MuseScore comparison tests also check A/B switching while playing, paused, and ended, including playhead continuity, held-note releases, reference and layout changes, and independent MIDI mappings. Screenshots are written to the system temporary directory.
+The file arguments are optional. `CHROME_PATH` can select an installed Chrome executable. The tests use simulated MIDI devices and check input/output mappings, exact-frequency playback, nearest-key approximation, unavailable notes, drag-and-drop, overlapping-note releases, transport, and mobile layout. The MuseScore comparison tests also check A/B switching while playing, paused, and ended, including playhead continuity, held-note releases, reference and layout changes, and independent MIDI mappings. Export tests check the downloaded MIDI addresses, timing, note releases, absence of pitch bend, and permission-free operation. Screenshots are written to the system temporary directory.
