@@ -37,6 +37,8 @@ Drop a MuseScore 3 **.mscz** or **.mscx** file onto the page, or choose **Open f
 
 Use **MuseScore playback** to compare **Original tuning**, the default for each newly opened score, with **Closest organ key**. Original tuning plays each note’s stored pitch, including pitches absent from the organ. Closest organ key chooses the nearest pitch in the selected layout directly from the score’s fractional tuning, without first rounding to a MIDI note. It uses the organ reference offset and clamps notes beyond the register to its lowest or highest key. The MIDI input mapping remains independent and applies only to live MIDI and MIDI files.
 
+To hear the approximation and see its organ keys light, choose **MuseScore playback → Closest organ key**, press **Play**, and keep **Sine** enabled. Choosing closest-key MIDI input and **Any channel** applies to live MIDI and `.mid` files; the **Use closest keys for this score** shortcut switches the MuseScore mode. Browser audio needs no Web MIDI permission or connected device. **Use score’s C** is optional reference alignment, not the playback-mode switch.
+
 Switch modes while playing to hear the comparison at the same position; held notes are released and restarted at the new pitches. Switching while paused keeps playback paused. The report retains the original unavailable pitches and shows each approximation’s original pitch, played organ pitch, and change in cents. Played organ keys light up.
 
 The default comparison uses standard C; **Use score’s C** aligns the virtual organ’s reference to the imported score. This affects organ availability and closest-key playback, while Original tuning and the stored score pitches remain unchanged.

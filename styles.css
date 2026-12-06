@@ -437,6 +437,7 @@ h1 { margin: .25rem 0 .15rem; font-size: clamp(1.1rem, 3vw, 1.8rem); font-weight
 .score-options select { min-width: 0; background: #151513; color: inherit; border: 1px solid #41413d; border-radius: .3rem; padding: .35rem; font: inherit; }
 .score-options input[type="checkbox"] { accent-color: var(--accent); }
 .score-options .control { min-height: 2rem; font-size: .75rem; }
+#score-input-hint { padding: .5rem .65rem; border: 1px solid #497e59; border-radius: .35rem; color: #d7eddd; line-height: 1.4; }
 .score-note, .score-coverage { margin: .45rem 0; color: var(--muted); font-size: .76rem; line-height: 1.4; }
 .score-coverage { color: #d7eddd; }
 #score-export-section { margin: .5rem 0; }

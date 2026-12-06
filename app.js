@@ -309,7 +309,7 @@ function refreshMidiMapping() {
   const selectedChannels = inputChannel.value === anyChannel.id ? "Any input channel."
     : banks === 1 ? `Input channel ${inputChannel.value}.` : `${banks} channels from base channel ${inputChannel.value}.`;
   const approximation = inputMap?.id === "closest" ? "Standard MIDI note pitches snap to the nearest organ key in cents, including the lowest or highest key for notes outside the range." : "";
-  const inputDescription = `${inputMap?.name ?? "Legacy mapping"}: ${selectedChannels} ${approximation} MIDI files use this same mapping. Live input plays browser audio without MIDI echo.`;
+  const inputDescription = `${inputMap?.name ?? "Legacy mapping"}: ${selectedChannels} ${approximation} MIDI files use this same mapping. MuseScore files use their own playback selector in the score panel. Live input plays browser audio without MIDI echo.`;
   const tuning = voiceRouting.value === "single"
     ? "Single-channel output is monophonic."
     : "Polyphonic output assigns each held note its own channel, skipping channel 10.";

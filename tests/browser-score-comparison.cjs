@@ -106,10 +106,12 @@ const heldMidi = [
         shiftCents: (best.pitch - pitch) * 100,
       };
     }, { pitch, offsetCents, layoutId });
-    const assertPlayingSwitch = async (nextMode, expectedPitch, keys) => {
+    const assertPlayingSwitch = async (nextMode, expectedPitch, keys, shortcut = false) => {
       const before = await position();
       await clearObserved();
-      await page.select('#score-playback-mode', nextMode);
+      if (shortcut) await page.click('#score-use-closest');
+      else await page.select('#score-playback-mode', nextMode);
+      assert.equal(await mode(), nextMode);
       assert.equal(await state(), 'Pause', 'Comparison switch keeps playback running');
       const after = await position();
       assert.ok(after >= before - 0.02 && after < before + 0.6, `Comparison preserves position (${before} → ${after})`);
@@ -125,6 +127,14 @@ const heldMidi = [
     assert.equal(await page.$eval('#score-playback-choice', (element) => element.hidden), false);
     assert.equal(await page.evaluate(() => window.testMidiRequests), 0);
     assert.match(await page.$eval('#score-status', (node) => node.textContent), /Original tuning preserved/);
+    assert.equal(await page.$eval('#score-input-hint', (element) => element.hidden), false);
+    await clearObserved();
+    await page.click('#score-use-closest');
+    assert.equal(await mode(), 'closest');
+    assert.equal(await state(), 'Play', 'Closest-key shortcut preserves paused playback');
+    assert.equal(await page.evaluate(() => window.testFrequencies.length), 0);
+    assert.equal(await page.$eval('#score-input-hint', (element) => element.hidden), true);
+    await page.select('#score-playback-mode', 'original');
     const closest = await nearest(originalPitch);
     const roundedClosest = await nearest(Math.round(originalPitch));
     assert.notEqual(closest.pitch, roundedClosest.pitch, 'Fixture distinguishes fractional nearest from rounded MIDI input');
@@ -134,7 +144,7 @@ const heldMidi = [
     assert.ok(await page.$('.score-pitch.is-unavailable'), 'Original high-prime pitch is unavailable');
     assert.equal((await activeKeys()).length, 0);
     await seek(1.2);
-    await assertPlayingSwitch('closest', closest.pitch, closest.keys);
+    await assertPlayingSwitch('closest', closest.pitch, closest.keys, true);
     assert.equal(await page.$('.score-pitch.is-unavailable'), null, 'Approximation lights available keys');
     const report = await page.$eval('#score-pitches', (node) => node.textContent);
     assert.match(await page.$eval('#score-pitch-headings', (node) => node.textContent.toLowerCase()), /shift/);
@@ -154,6 +164,7 @@ const heldMidi = [
     const pausedAt = await position();
     await clearObserved();
     await page.select('#score-playback-mode', 'original');
+    assert.equal(await page.$eval('#score-input-hint', (element) => element.hidden), true, 'Legacy MIDI input needs no closest-key hint');
     assert.equal(await state(), 'Play', 'Paused comparison remains paused');
     assert.ok(Math.abs((await position()) - pausedAt) < 0.02);
     assert.equal(await page.evaluate(() => window.testFrequencies.length), 0);
@@ -242,6 +253,7 @@ const heldMidi = [
     await page.select('#midi-input-channel', '1');
     await drop(heldMidi, 'comparison-independent.mid');
     assert.equal(await page.$eval('#score-playback-choice', (element) => element.hidden), true);
+    assert.equal(await page.$eval('#score-input-hint', (element) => element.hidden), true);
     assert.equal(await page.$eval('#midi-input-mapping', (select) => select.value), 'layered');
     await clearObserved();
     await page.click('#score-play');

@@ -29,7 +29,7 @@ export class ScorePanel {
     this.matches = new Map();
     this.active = new Map();
     this.request = 0;
-    const ids = ["panel", "heading", "status", "open", "file", "controls", "play", "stop", "seek", "time", "reference", "reference-info", "coverage", "active", "report-summary", "report-note", "pitch-headings", "warnings", "pitches", "midi", "playback-choice", "playback-mode", "export-section", "export-midi", "export-settings", "export-status", "export-missing"];
+    const ids = ["panel", "heading", "status", "open", "file", "controls", "play", "stop", "seek", "time", "reference", "reference-info", "coverage", "active", "report-summary", "report-note", "pitch-headings", "warnings", "pitches", "midi", "playback-choice", "playback-mode", "input-hint", "use-closest", "export-section", "export-midi", "export-settings", "export-status", "export-missing"];
     this.ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(`score-${id}`)]));
     this.ui.organReference = document.getElementById("organ-reference");
     this.player = new ScorePlayer({
@@ -71,6 +71,11 @@ export class ScorePanel {
     this.ui.midi.addEventListener("change", () => this.player.pause());
     this.ui["playback-mode"].addEventListener("change", () => {
       if (this.score?.kind !== "midi") this.refresh({ resume: true });
+    });
+    this.ui["use-closest"].addEventListener("click", () => {
+      this.ui["playback-mode"].value = "closest";
+      this.refresh({ resume: true });
+      this.ui["playback-mode"].focus();
     });
     this.ui["export-midi"].addEventListener("click", () => this.downloadMidi());
     this.ui["export-settings"].addEventListener("click", onOutputSettings);
@@ -152,6 +157,7 @@ export class ScorePanel {
 
   refresh({ resume = false } = {}) {
     if (!this.score) return;
+    this.refreshPlaybackHint();
     const wasPlaying = this.player.state === "playing";
     this.player.pause();
     if (this.score.kind === "midi") {
@@ -332,6 +338,13 @@ export class ScorePanel {
 
   mappingChanged() {
     if (this.score?.kind === "midi") this.refresh();
+    else this.refreshPlaybackHint();
+  }
+
+  refreshPlaybackHint() {
+    this.ui["input-hint"].hidden = !this.score || this.score.kind === "midi"
+      || this.ui["playback-mode"].value !== "original"
+      || this.getMidiInput().mapping.id !== "closest";
   }
 
   startNote(note) {
