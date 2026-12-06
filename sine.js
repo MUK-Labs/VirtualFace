@@ -1,5 +1,7 @@
-const MAX_HELD_VOICES = 16;
-const MAX_SOUNDING_VOICES = 32;
+// The Johnston score reaches 182 simultaneous sustained events. Leave room
+// for live playing alongside it, plus envelopes from recently released notes.
+const MAX_HELD_VOICES = 256;
+const MAX_SOUNDING_VOICES = 512;
 const PEAK_GAIN = 0.025;
 const ATTACK = 0.012;
 const RELEASE = 0.065;
@@ -7,6 +9,7 @@ const RELEASE = 0.065;
 export class SineSynth {
   #AudioContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   #context = null;
+  #mixGain = null;
   #enabled = true;
   #heldVoices = new Map();
   #soundingVoices = new Set();
@@ -24,6 +27,10 @@ export class SineSynth {
     if (!this.supported || !this.#enabled) return false;
     try {
       this.#context ??= new this.#AudioContext();
+      if (!this.#mixGain) {
+        this.#mixGain = this.#context.createGain();
+        this.#mixGain.connect(this.#context.destination);
+      }
       if (this.#context.state !== "running") {
         this.#context.resume().catch(() => {
           // A later user gesture can try again.
@@ -46,11 +53,13 @@ export class SineSynth {
     }
     if (this.#soundingVoices.size >= MAX_SOUNDING_VOICES) {
       const oldestTail = [...this.#soundingVoices].find((voice) => voice.releasing);
-      oldestTail.oscillator.stop();
-      this.#disconnect(oldestTail);
+      if (oldestTail) {
+        oldestTail.oscillator.stop();
+        this.#disconnect(oldestTail);
+      }
     }
 
-    const { currentTime: start, destination } = this.#context;
+    const { currentTime: start } = this.#context;
     const oscillator = this.#context.createOscillator();
     const envelope = this.#context.createGain();
     const peak = PEAK_GAIN * Math.min(1, velocity / 127);
@@ -60,12 +69,13 @@ export class SineSynth {
     envelope.gain.setValueAtTime(0, start);
     envelope.gain.linearRampToValueAtTime(peak, start + ATTACK);
     oscillator.connect(envelope);
-    envelope.connect(destination);
+    envelope.connect(this.#mixGain);
 
     const voice = { oscillator, envelope, start, peak, releasing: false };
     oscillator.onended = () => this.#disconnect(voice);
     this.#heldVoices.set(id, voice);
     this.#soundingVoices.add(voice);
+    this.#updateHeadroom();
     oscillator.start(start);
     return true;
   }
@@ -93,5 +103,13 @@ export class SineSynth {
     if (!this.#soundingVoices.delete(voice)) return;
     voice.oscillator.disconnect();
     voice.envelope.disconnect();
+    this.#updateHeadroom();
+  }
+
+  #updateHeadroom() {
+    // Keep dense sustained clusters within the original 16-voice peak budget.
+    // Release tails count too, and gain changes are smoothed to avoid clicks.
+    const gain = Math.min(1, 16 / this.#soundingVoices.size);
+    this.#mixGain.gain.setTargetAtTime(gain, this.#context.currentTime, ATTACK / 4);
   }
 }

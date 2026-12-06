@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>MuseScore import tests</title>
+<h1>MuseScore import tests</h1>
+<pre id="results">Running…</pre>
+<script type="module">
+import { parseMuseScore, readScoreFile } from '../score-import.js';
+const results = [];
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const near = (a, b) => assert(Math.abs(a - b) < 1e-8, `${a} differs from ${b}`);
+const score = (body, extra = '') => `<museScore version="3.02"><Score>${extra}<Staff id="1">${body}</Staff></Score></museScore>`;
+const measure = (voice, extra = '') => `<Measure>${extra}<voice>${voice}</voice></Measure>`;
+const note = (pitch, extra = '', kind = 'quarter') => `<Chord><durationType>${kind}</durationType><Note><pitch>${pitch}</pitch>${extra}</Note></Chord>`;
+const next = (type, fraction = '1/4', details = '') => `<Spanner type="${type}"><${type}>${details}</${type}><next><location><fractions>${fraction}</fractions></location></next></Spanner>`;
+function test(name, fn) { try { fn(); results.push(`PASS ${name}`); } catch (error) { results.push(`FAIL ${name}: ${error.message}`); } }
+function rejects(xml, message) { let failed = false; try { parseMuseScore(xml); } catch { failed = true; } assert(failed, message); }
+
+test('stored cents and per-note playback overrides survive', () => {
+  const parsed = parseMuseScore(score(measure(note(65, '<tuning>45.4529</tuning><Events><Event><pitch>-1</pitch><ontime>100</ontime><len>500</len></Event></Events>'))));
+  near(parsed.notes[0].pitch, 64.454529);
+  near(parsed.notes[0].start, 0.05);
+  near(parsed.notes[0].duration, 0.25);
+});
+test('ties become one sustained note', () => {
+  const parsed = parseMuseScore(score(measure(note(60, next('Tie')) + note(60))));
+  assert(parsed.notes.length === 1, 'Tie retriggered');
+  near(parsed.notes[0].duration, 0.975);
+});
+test('tempo changes and fermata factors affect all voices', () => {
+  const parsed = parseMuseScore(score(measure('<Tempo><tempo>2</tempo></Tempo><Fermata><timeStretch>2</timeStretch></Fermata>' + note(60) + '<Tempo><tempo>1</tempo></Tempo>' + note(62))));
+  near(parsed.notes[0].duration, 0.95);
+  near(parsed.notes[1].start, 1);
+  near(parsed.notes[1].duration, 0.95);
+  near(parsed.duration, 4);
+});
+test('dots, rests and independent voices retain positions', () => {
+  const xml = score('<Measure><voice><Rest><durationType>half</durationType><dots>1</dots></Rest>' + note(60) + '</voice><voice>' + note(64) + '</voice></Measure>');
+  const parsed = parseMuseScore(xml);
+  near(parsed.notes.find((n) => n.pitch === 60).start, 1.5);
+  near(parsed.notes.find((n) => n.pitch === 64).start, 0);
+});
+test('ottavas change sounding pitch and play=0 stays silent', () => {
+  const parsed = parseMuseScore(score(measure(next('Ottava', '1/1', '<subtype>22ma</subtype>') + note(48, '<tuning>-17.5963</tuning>') + note(60, '<play>0</play>'))));
+  assert(parsed.notes.length === 1, 'Silent note played');
+  near(parsed.notes[0].pitch, 83.824037);
+});
+test('encoded pedal applies across staves of one instrument', () => {
+  const xml = `<museScore version="3.02"><Score><Part><Staff id="1"/><Staff id="2"/></Part><Staff id="1">${measure(note(60))}</Staff><Staff id="2">${measure(next('Pedal', '1/1'))}</Staff></Score></museScore>`;
+  near(parseMuseScore(xml).notes[0].duration, 2);
+});
+test('pedal also catches notes attacked before pedal down', () => {
+  const firstStaff = measure(note(60, '', 'half'));
+  const secondStaff = measure('<Rest><durationType>quarter</durationType></Rest>' + next('Pedal', '3/4'));
+  const xml = `<museScore version="3.02"><Score><Part><Staff id="1"/><Staff id="2"/></Part><Staff id="1">${firstStaff}</Staff><Staff id="2">${secondStaff}</Staff></Score></museScore>`;
+  near(parseMuseScore(xml).notes[0].duration, 2);
+});
+test('D.C. jump follows end marker and continues at coda', () => {
+  const one = measure(note(60), '<Marker><style>Repeat Text Right</style><label>coda</label></Marker>');
+  const two = measure(note(62), '<Jump><jumpTo>start</jumpTo><playUntil>coda</playUntil><continueAt>codab</continueAt></Jump>');
+  const three = measure(note(64), '<Marker><style>Repeat Text Left</style><label>codab</label></Marker>');
+  const parsed = parseMuseScore(score(one + two + three));
+  assert(parsed.notes.map((n) => n.pitch).join() === '60,62,60,64', 'Incorrect repeat order');
+  assert(parsed.performedMeasureCount === 4, 'Incorrect performed measure count');
+});
+test('a forward coda jump retains the performed tempo', () => {
+  const one = measure('<Tempo><tempo>1</tempo></Tempo>' + note(60), '<Marker><style>Repeat Text Right</style><label>coda</label></Marker>');
+  const two = measure('<Tempo><tempo>2</tempo></Tempo>' + note(62), '<Jump><jumpTo>start</jumpTo><playUntil>coda</playUntil><continueAt>codab</continueAt></Jump>');
+  const three = measure(note(64), '<Marker><label>codab</label></Marker>');
+  const parsed = parseMuseScore(score(one + two + three));
+  near(parsed.notes.at(-1).duration, 0.95);
+  near(parsed.duration, 14);
+});
+test('invalid input and unsupported rhythm are rejected', () => {
+  rejects('<museScore', 'Malformed XML accepted');
+  rejects(score(measure(note(60))).replace('3.02', '4.00'), 'Unsupported version accepted');
+  rejects('<!DOCTYPE museScore [<!ENTITY x "bad">]>' + score(measure(note(60))), 'DTD accepted');
+  rejects(score(measure('<Tuplet/>' + note(60))), 'Tuplet silently approximated');
+  rejects(score(measure(note(60, next('Tie')))), 'Broken tie ignored');
+  rejects(score(measure(note(60, '', 'longa'))), 'Overfull measure accepted');
+  rejects(score(measure(note(60)), '<Part><Instrument><transposeChromatic>2</transposeChromatic></Instrument></Part>'), 'Transposing instrument accepted');
+});
+
+const actualPath = new URLSearchParams(location.search).get('score');
+if (actualPath) {
+  try {
+    const response = await fetch(actualPath);
+    if (!response.ok) throw new Error('Score request failed');
+    const imported = await readScoreFile(new File([await response.blob()], 'johnston.mscz'));
+    assert(imported.measureCount === 33, 'Wrong source measure count');
+    assert(imported.performedMeasureCount === 48, 'D.C. passage missing');
+    assert(imported.notes.length === 713, 'A sounding note or repeated passage is missing');
+    assert(imported.notes.some((n) => Math.abs(n.tuning - 45.4529) < 1e-8), 'Undecimal tuning missing');
+    assert(imported.notes.some((n) => Math.abs(n.tuning + 65.3373) < 1e-8), 'Tridecimal tuning missing');
+    assert(imported.notes.every((n) => Number.isFinite(n.start) && n.duration > 0), 'Invalid event timing');
+    window.importedScore = imported;
+    results.push(`PASS Johnston archive: ${imported.notes.length} notes, ${imported.duration.toFixed(3)} seconds, ${imported.performedMeasureCount} performed measures`);
+  } catch (error) { results.push(`FAIL Johnston archive: ${error.message}`); }
+}
+document.querySelector('#results').textContent = results.join('\n');
+document.documentElement.dataset.result = results.some((line) => line.startsWith('FAIL')) ? 'fail' : 'pass';
+window.testResults = results;
+</script>

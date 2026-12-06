@@ -22,6 +22,7 @@
       <a href="#layouts">Layouts</a>
       <a href="#tuning">Tuning and notation</a>
       <a href="#midi">MIDI setup</a>
+      <a href="#scores">Score playback</a>
       <a href="#example">Worked example</a>
       <a href="#custom-layouts">Custom controllers</a>
     </nav>
@@ -58,14 +59,14 @@
         <li>A numbered superscript such as <code>⁻¹</code> lowers the note by one syntonic comma (81/80, about 21.51 cents). <code>⁺¹</code> raises it by the same amount.</li>
         <li>A sign on the same line as the note name marks a septimal comma (64/63, about 27.26 cents). For example, <code>b−</code> lowers the Pythagorean B-flat (16/9) to 7/4 above C.</li>
       </ul>
-      <p>VirtualFace sets the reference C to MIDI note 60 in standard tuning, about 261.63 Hz. The sine tone and tuned MIDI output use the same nominal ratios, with register inferred from the layout. The organ’s actual key-to-pipe assignments and measured frequencies remain unverified.</p>
+      <p>VirtualFace initially sets reference C to MIDI note 60 in standard tuning, about 261.63 Hz. The score panel can change the virtual organ’s reference without changing an imported score’s pitches. The sine tone and tuned MIDI output use the layout’s nominal ratios, with register inferred from its geometry. The organ’s actual key-to-pipe assignments and measured frequencies remain unverified.</p>
     </section>
 
     <section id="midi" aria-labelledby="midi-title">
       <h2 id="midi-title">MIDI setup</h2>
-      <p>Choose a layout, then open <strong>MIDI</strong> and select <strong>Enable MIDI</strong>. Grant permission and choose your input and output devices. Hover over a key or focus it with Tab and the arrow keys to see its reference frequency and raw MIDI address. The built-in <strong>Sine</strong> tone works without MIDI permission. <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_MIDI_API">Web MIDI browser support</a></p>
+      <p>Choose a layout, then open <strong>MIDI</strong> and select <strong>Enable MIDI</strong>. Grant permission and choose your input and output devices. Choose the input mapping to match your controller or sequencer. Incoming Note On and Note Off play and release browser tones and highlights. Incoming MIDI is not echoed to the output. Hover over a key or focus it with Tab and the arrow keys to see its frequency and addresses. The built-in <strong>Sine</strong> tone and score playback work without MIDI permission. <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_MIDI_API">Web MIDI browser support</a></p>
 
-      <h3>Raw key addresses and MIDI input</h3>
+      <h3>VirtualFace legacy addresses</h3>
       <p>Each playable position has a raw MIDI note number and a channel offset. The selected input or output base channel determines where that layout’s first channel starts. Change the base channel to move the entire block. Channels wrap from 16 back to 1, while the note numbers stay fixed.</p>
 
       <div class="guide-table">
@@ -80,10 +81,16 @@
       </div>
 
       <p>For example, the reference C in the Vogel layout is channel 1, note 44. The corresponding two walnut halves in the Stamm layout are channel 4, notes 120 and 121. If Stamm’s base channel is set to 15, both halves move to channel 2. They share a reference pitch, so either half sends note 60 in tuned mode.</p>
-      <p><strong>Raw key addresses</strong> sends these pairs on press and release for recording gestures or driving a custom patch. MIDI input uses raw addresses for the selected layout in either output mode, with an independent input base channel. Incoming Note On and Note Off light and release the keys. Browser audio and outgoing MIDI respond to local playing. The app’s raw addresses are specific to VirtualFace, and the physical organ’s hardware MIDI map remains unverified.</p>
+      <p>The <strong>Legacy addresses · selected layout</strong> input profile preserves these addresses. Legacy output sends the same pairs on press and release for recording gestures or driving a custom patch. Each physical position keeps its own address, including equal-pitch halves of a key. The app’s addresses are specific to VirtualFace; <strong>the physical organ’s hardware MIDI map remains unverified</strong>. Testing with this profile does not establish hardware compatibility.</p>
+
+      <h3>Layered JI v1</h3>
+      <p>In the layered profile, the MIDI note number follows a conventional chromatic note name and register. Adding 12 selects the octave above. The channel selects a tuning variant of that note. The same fixed table is used for both built-in layouts, so changing the layout does not renumber shared pitches. Equal-pitch physical keys share one address and light together.</p>
+      <p>With base channel 1, channel 1 is the Pythagorean reference layer: C, C-sharp, D, E-flat, E, F, F-sharp, G, A-flat, A, B-flat, B. The remaining layers are ordered by distance from each note’s reference, with the lower variant first when distances tie. <strong>A channel is not a uniform cents shift across the keyboard.</strong> Choose <strong>Download input map (CSV)</strong> to inspect the selected input profile’s note, channel, pitch, and key assignments before sequencing.</p>
+      <p>The table includes 184 octave-equivalent pitches. C has seventeen variants in the combined source layouts, but only sixteen MIDI channels are available. The <code>c+⁺¹</code> variant, 48.7703814 cents above reference C, therefore has no layered v1 address: four positions in Stamm and two in Vogel. These positions are reported as unmapped and remain accessible through legacy addressing. Custom controller pitches outside this fixed table are also reported rather than rounded to another pitch.</p>
+      <p>Input mapping and output format are independent. Local playing can send legacy addresses, layered addresses, or note plus pitch bend. Address-based output contains no tuning messages; the receiving instrument must know the selected table and reference tuning. Base channels are independent for input and output, and channel offsets wrap from 16 to 1.</p>
 
       <h3>Note + pitch bend</h3>
-      <p>This output format sends the nearest standard MIDI note with a pitch bend for the remaining offset. Set the receiving instrument’s bend range to match VirtualFace. The default is <strong>±2 semitones</strong>. For a key at ratio <code>r</code> relative to reference C, the target is <code>60 + 12 log₂(r)</code> in MIDI semitones. VirtualFace rounds to the nearest MIDI note and sends the fractional difference as pitch bend before Note On. <a href="https://midi.org/summary-of-midi-1-0-messages">MIDI 1.0 message reference</a></p>
+      <p>This output format sends the nearest standard MIDI note with a pitch bend for the remaining offset. Set the receiving instrument’s bend range to match VirtualFace. The default is <strong>±2 semitones</strong>. For a key at ratio <code>r</code> with the default reference C, the target is <code>60 + 12 log₂(r)</code> in MIDI semitones; a changed organ reference adds its cents offset. VirtualFace rounds to the nearest MIDI note and sends the fractional difference as pitch bend before Note On. The selected input mapping is unaffected. <a href="https://midi.org/summary-of-midi-1-0-messages">MIDI 1.0 message reference</a></p>
       <ul>
         <li><strong>Multiple channels</strong> gives each held note its own channel so chords can contain separate bends. The receiving instrument or DAW must preserve those channel-specific bends. VirtualFace rotates through up to 15 channels, skipping channel 10.</li>
         <li><strong>Single channel</strong> sends one held note at a time on the selected output channel.</li>
@@ -91,12 +98,32 @@
       <p>Use <strong>Release all notes</strong> in the MIDI panel to clear held notes and highlights.</p>
     </section>
 
+    <section id="scores" aria-labelledby="scores-title">
+      <h2 id="scores-title">Play a MuseScore file</h2>
+      <p>Drop a MuseScore 3 <code>.mscz</code> or <code>.mscx</code> file onto the page, or choose <strong>Open score</strong>. Once it has loaded, press <strong>Play</strong>. Pause, stop, and the position control let you move through the performance. Files are read in this browser tab and are not uploaded. The app does not bundle the Johnston score or other musical works.</p>
+
+      <h3>Preserving the score’s tuning</h3>
+      <p>The importer reads each note’s stored MIDI pitch and tuning offset in cents. Browser audio plays that pitch directly, without pitch bend or rounding to a nearby organ key. It uses a sine tone, so this is a tuning and keyboard preview rather than a piano performance. The stored tuning takes precedence over interpreting decorative accidental symbols.</p>
+      <p>The Johnston <cite>Alarum</cite> file used during development contains pitches corresponding to 11/8, 13/8, 17/16, and 19/16 relative to its C. Those relationships extend beyond the organ’s 7-limit inventory. The score can still sound at its original pitches while the interface identifies which notes the organ cannot reproduce.</p>
+
+      <h3>Available and unavailable pitches</h3>
+      <p>Score pitches are compared with the selected layout’s actual modeled register, using a tolerance of 0.1 cent. Available keys light as notes play; equal-pitch aliases can light together. The score panel lists unavailable pitches and distinguishes notes outside the layout’s range. Their original pitches remain audible. Unavailable notes are never silently moved to the nearest organ key.</p>
+      <p>The default organ reference is standard C, about 261.63 Hz. If the score uses another reference, choose <strong>Use score’s C</strong> to align the virtual organ to the score’s C when one is available. This changes the virtual organ’s reference and the availability comparison; it does not transpose or retune the imported score. A different reference can improve matches for shared intervals, but it cannot add higher-prime intervals to a 7-limit organ.</p>
+
+      <h3>Optional MIDI output</h3>
+      <p><strong>Send matching notes to MIDI</strong> is off by default. Select an output device, choose its output format, and enable the option to send score notes that are available on the selected organ layout. Unavailable notes are excluded from MIDI output even in note-plus-pitch-bend mode, while browser audio continues to play them. Notes without an address in the selected mapping are also excluded. Address-based outputs require the receiver’s agreed tuning table; the physical organ’s mapping remains unverified.</p>
+
+      <h3>First-version scope</h3>
+      <p>This importer targets MuseScore 3 files with stored per-note tuning. It reads notes, chords, rests, dots, multiple voices and staves, meter and tempo changes, ties, explicit fermata factors, ottavas, and note-event playback overrides. It follows supported labeled D.C. and D.S. jumps and encoded pedal spans. Dynamics and hairpins affect note attacks; they do not continuously reshape a held sine tone.</p>
+      <p>Import warnings describe simplified playback, including text-only pedal or sostenuto instructions and played trills reduced to their principal notes. Tuplets, repeat barlines or voltas, grace notes, tremolos, and glissandi are rejected with an explanation in this first version. It does not interpret arbitrary tuning plug-ins or infer missing tuning from accidental artwork. MuseScore 4 files and standard MIDI files are not accepted as score imports.</p>
+    </section>
+
     <section id="example" aria-labelledby="example-title">
       <h2 id="example-title">Try a harmonic seventh chord</h2>
       <p>In the Vogel layout, use the lower <code>c</code> as the reference and add <code>e⁻¹</code>, <code>g</code> and <code>b−</code> at the pitches below. Hover or focus the keys to check the frequency. With <strong>Sine</strong> enabled, you can play the chord with multitouch.</p>
       <div class="guide-table">
         <table>
-          <caption>Vogel layout with raw base channel 1</caption>
+          <caption>Vogel layout with legacy base channel 1 and standard reference C</caption>
           <thead><tr><th scope="col">Key</th><th scope="col">Ratio</th><th scope="col">Frequency</th><th scope="col">Raw channel / note</th><th scope="col">Tuned note / bend</th></tr></thead>
           <tbody>
             <tr><th scope="row"><code>c</code></th><td>1/1</td><td>261.63 Hz</td><td>1 / 44</td><td>60 / 0¢</td></tr>
@@ -124,7 +151,7 @@
       <h3>Artwork and polygon regions</h3>
       <p>Use <code>version</code> <code>2</code> for polygon keys or artwork. Give each polygon <code>shape</code> <code>"polygon"</code> and a <code>points</code> array of <code>[x, y]</code> pairs in layout coordinates, starting from the upper-left corner. The points trace the edge in order. Each region uses the same MIDI fields as other keys.</p>
       <p>Set <code>artwork</code> to the image filename, such as <code>"painting.png"</code>. Use the image width and height for the layout and trace the points on that coordinate grid. Select both files together for local playback. For hosted files, use an image path relative to the JSON, a direct HTTPS image URL, or a public Google Drive file link. The optional <strong>Artwork link</strong> field overrides the JSON reference.</p>
-      <p>Transparent parts of a PNG or WebP let the white light underneath show through. Incoming MIDI Note On and Note Off light and release the matching region. Press a region on the canvas to send MIDI from the selected output.</p>
+      <p>Transparent parts of a PNG or WebP let the white light underneath show through. Incoming MIDI Note On and Note Off play its reference tone and light or release the matching region. Press a region on the canvas to send MIDI from the selected output.</p>
       <h3>Share a linked controller</h3>
       <p>Add <code>?controller=</code> followed by the URL-encoded JSON link to the VirtualFace address. If the image has its own link, add <code>&amp;artwork=</code> followed by the URL-encoded image link. The layout opens automatically.</p>
       <p>A link can also carry a copy of the layout after <code>#controller=</code>, as UTF-8 JSON compressed with gzip and encoded as base64url. The browser reads this snapshot from the link itself. The separately linked artwork still loads from its host. To share changes to the layout, generate a new snapshot link.</p>

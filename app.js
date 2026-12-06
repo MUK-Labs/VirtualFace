@@ -5,6 +5,8 @@ import { renderArtwork, setArtworkActive } from "./layouts/artwork.js";
 import { WebMidi } from "./midi.js";
 import { TunedMidi } from "./tuned-midi.js";
 import { SineSynth } from "./sine.js";
+import { createMidiMapping } from "./midi-mapping.js";
+import { ScorePanel } from "./score-panel.js";
 
 const app = document.querySelector(".app");
 const layoutSelect = document.querySelector("#layout-select");
@@ -22,6 +24,7 @@ const midiDot = document.querySelector("#midi-dot");
 const routing = document.querySelector("#midi-routing");
 const inputDevice = document.querySelector("#midi-input");
 const inputChannel = document.querySelector("#midi-input-channel");
+const inputMappingSelect = document.querySelector("#midi-input-mapping");
 const outputDevice = document.querySelector("#midi-output");
 const outputChannel = document.querySelector("#midi-output-channel");
 const outputFormat = document.querySelector("#midi-output-format");
@@ -37,14 +40,18 @@ const keyInfo = document.querySelector("#key-info");
 const layouts = new Map([stammLayout, vogelLayout].map((layout) => [layout.id, layout]));
 const importedLayoutId = "imported";
 const organName = instrumentName.textContent;
-const middleC = 440 * 2 ** ((60 - 69) / 12);
 const keysById = new Map();
 let layout;
 const buttons = new Map();
-const keysByAddress = new Map();
 const localSources = new Map();
 const localCounts = new Map();
 const inboundSources = new Map();
+const inboundNotes = new Map();
+const outputSources = new Map();
+const rawOutputCounts = new Map();
+let inputMap;
+let outputMap;
+let scorePanel = null;
 const defaultHint = keyInfo.textContent;
 let banks = 1;
 let outputConnected = false;
@@ -56,10 +63,6 @@ function channelOffset(key) {
 
 function address(channel, note) {
   return `${channel}:${note}`;
-}
-
-function channelFor(key, baseChannel) {
-  return ((baseChannel - 1 + channelOffset(key)) % 16) + 1;
 }
 
 function setOptions(select, options, value) {
@@ -82,16 +85,17 @@ function tunedOutput() {
 }
 
 function pitchFor(key) {
-  return 60 + 12 * Math.log2(key.ratio);
+  return 60 + 12 * Math.log2(key.ratio) + (scorePanel?.referenceOffset ?? 0) / 100;
 }
 
 function noteAddress(key) {
-  const input = inputChannel.value === anyChannel.id
-    ? "any channel"
-    : `ch. ${channelFor(key, Number(inputChannel.value))}`;
-  const rawOutput = `out ch. ${channelFor(key, Number(outputChannel.value))}`;
-  const output = tunedOutput() ? "tuned out" : rawOutput;
-  return `${(key.ratio * middleC).toFixed(2)} Hz · raw MIDI ${key.midiNote} · in ${input} · ${output}`;
+  const describe = (entry, base) => entry
+    ? `note ${entry.note}, ${base === "any" ? "any channel" : `ch. ${((Number(base) - 1 + entry.channelOffset) % 16) + 1}`}`
+    : "unmapped in this profile";
+  const input = describe(inputMap?.forKey(key), inputChannel.value);
+  const output = tunedOutput() ? "note + pitch bend" : describe(outputMap?.forKey(key), outputChannel.value);
+  const frequency = 440 * 2 ** ((pitchFor(key) - 69) / 12);
+  return `${frequency.toFixed(2)} Hz · in ${input} · out ${output}`;
 }
 
 function showKey(key) {
@@ -114,20 +118,80 @@ function refreshKey(key) {
   setArtworkActive(button, active);
 }
 
-function routeInput({ note, on, channel, source }) {
+function setHighlights(id, keys, on) {
+  for (const key of keys) {
+    if (on) {
+      if (!inboundSources.has(key)) inboundSources.set(key, new Set());
+      inboundSources.get(key).add(id);
+    } else {
+      const sources = inboundSources.get(key);
+      sources?.delete(id);
+      if (sources?.size === 0) inboundSources.delete(key);
+    }
+    refreshKey(key);
+  }
+}
+
+function routeInput({ note, on, channel, source, velocity }) {
+  const id = `midi:${source}:${note}`;
+  if (!on) {
+    const active = inboundNotes.get(id);
+    if (!active) return;
+    sine.release(id);
+    setHighlights(id, active.keys, false);
+    inboundNotes.delete(id);
+    return;
+  }
+  if (inboundNotes.has(id)) return;
   const incoming = inputChannel.value;
   const offset = incoming === anyChannel.id ? 0 : (channel - Number(incoming) + 16) % 16;
-  const key = keysByAddress.get(address(offset, note));
-  if (!key) return;
-  if (on) {
-    if (!inboundSources.has(key)) inboundSources.set(key, new Set());
-    inboundSources.get(key).add(source);
-  } else {
-    const sources = inboundSources.get(key);
-    sources?.delete(source);
-    if (sources?.size === 0) inboundSources.delete(key);
+  const entry = inputMap?.lookup(note, offset);
+  if (!entry) {
+    showMidiWarning(`Channel ${channel}, note ${note} has no key in the selected input mapping.`);
+    return;
   }
-  refreshKey(key);
+  inboundNotes.set(id, entry);
+  setHighlights(id, entry.keys, true);
+  sine.press(id, 440 * 2 ** ((entry.pitch + (scorePanel?.referenceOffset ?? 0) / 100 - 69) / 12), velocity);
+}
+
+function sendOutput(id, key, pitch, velocity) {
+  if (!outputConnected || outputSources.has(id)) return;
+  if (tunedOutput()) {
+    if (tunedMidi.press(id, pitch, velocity)) outputSources.set(id, { tuned: true });
+    return;
+  }
+  const entry = outputMap?.forKey(key);
+  if (!entry) {
+    showMidiWarning(`${key.label} has no address in this output mapping. Use legacy addresses for this key.`);
+    return;
+  }
+  const addressId = address(entry.channelOffset, entry.note);
+  const count = rawOutputCounts.get(addressId) || 0;
+  if (!count && !midi.press(entry.note, velocity, entry.channelOffset)) return;
+  rawOutputCounts.set(addressId, count + 1);
+  outputSources.set(id, { entry, addressId });
+}
+
+function releaseOutput(id) {
+  const sent = outputSources.get(id);
+  if (!sent) return;
+  outputSources.delete(id);
+  if (sent.tuned) {
+    tunedMidi.release(id);
+    return;
+  }
+  const count = (rawOutputCounts.get(sent.addressId) || 1) - 1;
+  if (count) rawOutputCounts.set(sent.addressId, count);
+  else {
+    rawOutputCounts.delete(sent.addressId);
+    midi.release(sent.entry.note, sent.entry.channelOffset);
+  }
+}
+
+function clearOutputs() {
+  for (const id of outputSources.keys()) releaseOutput(id);
+  tunedMidi.panic();
 }
 
 function renderMidi(state) {
@@ -170,11 +234,12 @@ sineButton.addEventListener("click", () => {
   sine.setEnabled(sineEnabled);
   sineButton.setAttribute("aria-pressed", String(sineEnabled));
   if (sineEnabled) sine.unlock();
+  else scorePanel?.pause();
 });
 const midi = new WebMidi({
   onNote: routeInput,
   onState: renderMidi,
-  onOutputChange: () => tunedMidi.panic(),
+  onOutputChange: clearOutputs,
 });
 const tunedMidi = new TunedMidi({
   send: (message) => midi.sendMessage(message),
@@ -182,7 +247,21 @@ const tunedMidi = new TunedMidi({
     ? "Single-channel output can hold one tuned note at a time."
     : "All tuned MIDI channels are in use."),
 });
-enableMidi.addEventListener("click", () => midi.connect());
+enableMidi.addEventListener("click", () => {
+  sine.unlock();
+  midi.connect();
+});
+
+function rebuildMappings() {
+  if (!layout) return;
+  inputMap = createMidiMapping(layout, inputMappingSelect.value);
+  outputMap = createMidiMapping(layout, outputFormat.value === "layered" ? "layered" : "legacy");
+  banks = inputMap.banks;
+  const previous = inputChannel.value;
+  setOptions(inputChannel, banks === 1 ? [anyChannel, ...channels] : channels,
+    previous !== anyChannel.id && Number(previous) ? previous : banks === 1 ? anyChannel.id : "1");
+  inputChannel.labels[0].firstChild.textContent = banks > 1 ? "Input base channel" : "Input channel";
+}
 
 function updateInput() {
   // The Web MIDI port filter is fixed only when the layout fits on one channel.
@@ -190,23 +269,49 @@ function updateInput() {
   midi.setInput(inputDevice.value || all.id, banks === 1 && selection !== anyChannel.id ? Number(selection) : null);
 }
 
-inputDevice.addEventListener("change", updateInput);
+inputDevice.addEventListener("change", () => {
+  clearInputHighlights();
+  updateInput();
+});
 inputChannel.addEventListener("change", () => {
   clearInputHighlights();
   updateInput();
   refreshKeyAddresses();
 });
+inputMappingSelect.addEventListener("change", () => {
+  clearInputHighlights();
+  rebuildMappings();
+  updateInput();
+  refreshMidiMapping();
+  refreshKeyAddresses();
+});
+
+document.querySelector("#download-mapping").addEventListener("click", () => {
+  const quote = (value) => `"${String(value).replaceAll('"', '""')}"`;
+  const base = Number(inputChannel.value) || 1;
+  const rows = [["profile", "channel", "note", "key_ids", "labels", "frequency_hz"]];
+  for (const entry of inputMap.entries) rows.push([
+    inputMap.id, ((base - 1 + entry.channelOffset) % 16) + 1, entry.note,
+    entry.keys.map((key) => key.id).join(" | "), entry.keys.map((key) => key.label).join(" | "),
+    440 * 2 ** ((entry.pitch + (scorePanel?.referenceOffset ?? 0) / 100 - 69) / 12),
+  ]);
+  const url = URL.createObjectURL(new Blob([rows.map((row) => row.map(quote).join(",")).join("\r\n")], { type: "text/csv" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `virtualface-${layout.id}-${inputMap.id}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
 function refreshMidiMapping() {
   const tuned = tunedOutput();
   for (const option of tunedOptions) option.hidden = !tuned;
-  const inputMap = `Raw key addresses use ${banks} consecutive MIDI channel${banks === 1 ? "" : "s"} starting at the selected channel.`;
+  const inputDescription = `${inputMap?.name ?? "Legacy mapping"}: ${banks} MIDI channel${banks === 1 ? "" : "s"} from the input base channel. Incoming notes play browser audio; they are not echoed to MIDI output.`;
   const tuning = voiceRouting.value === "single"
     ? "Single-channel output is monophonic."
     : "Polyphonic output assigns each held note its own channel, skipping channel 10.";
-  midiMapping.textContent = tuned
-    ? `${tuning} Match the receiving instrument’s bend range. Input still uses raw key addresses.`
-    : `${inputMap} Hover over or focus a key to see its address.`;
+  const warnings = [...new Set([...(inputMap?.warnings ?? []), ...(tuned ? [] : outputMap?.warnings ?? [])])];
+  midiMapping.textContent = `${inputDescription} ${tuned ? `${tuning} Match the receiving instrument’s bend range.` : "Hover or focus a key for its input and output addresses."} ${warnings.join(" ")}`;
   outputChannel.labels[0].firstChild.textContent = tuned && voiceRouting.value === "single"
     ? "Output channel"
     : "Output base channel";
@@ -215,9 +320,11 @@ function refreshMidiMapping() {
 function updateOutput() {
   const device = outputDevice.value;
   const baseChannel = Number(outputChannel.value);
+  scorePanel?.pause();
   releaseLocalNotes();
   activePointers.clear();
-  tunedMidi.panic();
+  clearOutputs();
+  rebuildMappings();
   showMidiWarning();
   midi.setOutput(device, baseChannel);
   tunedMidi.configure({
@@ -242,9 +349,8 @@ function play(source, key, velocity = 100) {
   refreshKey(key);
   showKey(key);
   if (count === 0) {
-    sine.press(key.id, key.ratio * middleC, velocity);
-    if (outputConnected && tunedOutput()) tunedMidi.press(key.id, pitchFor(key), velocity);
-    else midi.press(key.midiNote, velocity, channelOffset(key));
+    sine.press(key.id, 440 * 2 ** ((pitchFor(key) - 69) / 12), velocity);
+    sendOutput(`local:${key.id}`, key, pitchFor(key), velocity);
   }
 }
 
@@ -258,8 +364,7 @@ function stop(source) {
   } else {
     localCounts.delete(key);
     sine.release(key.id);
-    tunedMidi.release(key.id);
-    midi.release(key.midiNote, channelOffset(key));
+    releaseOutput(`local:${key.id}`);
   }
   refreshKey(key);
 }
@@ -269,16 +374,19 @@ function releaseLocalNotes() {
 }
 
 function clearInputHighlights() {
-  const affectedKeys = [...inboundSources.keys()];
-  inboundSources.clear();
-  affectedKeys.forEach(refreshKey);
+  for (const [id, entry] of inboundNotes) {
+    sine.release(id);
+    setHighlights(id, entry.keys, false);
+  }
+  inboundNotes.clear();
 }
 
 function releaseAllNotes() {
+  scorePanel?.stop();
   releaseLocalNotes();
   activePointers.clear();
   sine.panic();
-  tunedMidi.panic();
+  clearOutputs();
   midi.panic();
   clearInputHighlights();
   showMidiWarning();
@@ -351,7 +459,6 @@ function buttonLabel(label) {
 function drawKeyboard() {
   const { keys, width, height } = layout;
   keysById.clear();
-  keysByAddress.clear();
   buttons.clear();
   const fragment = document.createDocumentFragment();
   for (const key of keys) {
@@ -379,7 +486,6 @@ function drawKeyboard() {
       button.style.clipPath = `polygon(${points.join(", ")})`;
     }
     buttons.set(key, button);
-    keysByAddress.set(address(channelOffset(key), key.midiNote), key);
     fragment.append(button);
   }
   keyboard.dataset.layout = layout.id;
@@ -397,11 +503,7 @@ function setLayout(id, updateUrl = false) {
   stage.setAttribute("aria-label", layout.name);
   instrumentName.textContent = imported ? layout.name : organName;
   keyLegend.hidden = imported;
-  const previousChannel = inputChannel.value;
-  banks = Math.max(...layout.keys.map(channelOffset)) + 1;
-  setOptions(inputChannel, banks === 1 ? [anyChannel, ...channels] : channels,
-    previousChannel !== anyChannel.id && Number(previousChannel) ? previousChannel : banks === 1 ? anyChannel.id : "1");
-  inputChannel.labels[0].firstChild.textContent = banks > 1 ? "Input base channel" : "Input channel";
+  rebuildMappings();
   sourceLink.hidden = imported;
   if (imported) {
     sourceLink.removeAttribute("href");
@@ -415,6 +517,7 @@ function setLayout(id, updateUrl = false) {
   refreshKeyAddresses();
   refreshMidiMapping();
   fitKeyboard();
+  scorePanel?.refresh();
 
   if (updateUrl && !imported) {
     const url = new URL(window.location.href);
@@ -599,6 +702,22 @@ controllerDialog?.addEventListener("close", () => {
   controllerUrl.value = "";
   if (controllerArtworkUrl) controllerArtworkUrl.value = "";
   controllerStatus.textContent = "";
+});
+
+scorePanel = new ScorePanel({
+  sine,
+  getLayout: () => layout,
+  onHighlight: setHighlights,
+  onMidiOn: (id, note, keys, nearestKey) => {
+    if (!outputConnected) showMidiWarning("Choose a MIDI output device to send score notes.");
+    else sendOutput(id, nearestKey ?? keys[0], note.pitch, note.velocity);
+  },
+  onMidiOff: releaseOutput,
+  onReferenceChange: () => {
+    releaseLocalNotes();
+    clearInputHighlights();
+    refreshKeyAddresses();
+  },
 });
 
 const startupParams = new URLSearchParams(location.search);
