@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VirtualFace · Pitch variants</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #141615; color: #f0eee9; font: 12px/1.45 system-ui, sans-serif }
+    main { padding: 16px; max-width: 480px; margin: auto }
+    header, output, .scale { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; align-items: baseline }
+    header, .scale, button { font: 11px/1.4 ui-monospace, monospace }
+    header { color: #9cf6bb; text-transform: uppercase; letter-spacing: .08em }
+    header span:last-child, .scale { color: #b6b9b3 }
+    p { margin: 12px 0; color: #d3d5cf }
+    #keys { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; justify-items: center; gap: 6px 4px }
+    strong { font-weight: 500; color: #dbc5a7 }
+    button { background: linear-gradient(110deg, #71432e, #965e42); color: #fff6e8; border: 1px solid #b07e5d; border-radius: 4px; cursor: pointer; width: 100%; padding: 0; min-height: 36px }
+    button:nth-of-type(-n+5) { border-radius: 50%; width: min(100%, 44px); aspect-ratio: 1; background: #342f28 }
+    button:nth-of-type(n+11) { background: #e2d5bb; color: #312820 }
+    button:hover { border-color: #fff }
+    #keys button[aria-pressed="true"] { background: #9cf6bb; color: #10251c; border-color: #d1ffe1; font-weight: bold; box-shadow: 0 0 14px #9cf6bb33 }
+    button:focus-visible { outline: 2px solid white; outline-offset: 2px }
+    output { margin-top: 18px; font-size: 15px; font-variant-numeric: tabular-nums }
+    #offset { color: #9cf6bb; font-size: 13px }
+    .ruler { position: relative; height: 12px; margin: 9px 0 5px; background: repeating-linear-gradient(to right,#605e54 0 1px, transparent 1px 5%); border-right: 1px solid #605e54 }
+    .ruler::before { content: ""; position: absolute; left: 50%; inset-block: -3px; border-left: 1px solid #e2d5bb }
+    #marker { position: absolute; inset-block: -2px; width: 4px; margin-left: -2px; border-radius: 2px; background: #9cf6bb; box-shadow: 0 0 7px #9cf6bb66 }
+    .scale { font-size: 10px }
+    @media (max-width: 265px) { main { padding: 12px 8px } button { font-size: 10px } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><span>Stamm manual</span><span>Silent sketch</span></header>
+    <p>Select a key to compare its pitch with equal temperament. Each ratio is relative to middle C.</p>
+    <div id="keys" role="group" aria-label="Pitch variants from Stamm’s keyboard"></div>
+    <output><span id="pitch"></span><span id="offset"></span></output>
+    <div class="ruler" aria-hidden="true"><div id="marker"></div></div>
+    <div class="scale" aria-hidden="true"><span>−50</span><span>Equal temperament</span><span>+50</span></div>
+  </main>
+  <script>
+    // Five columns of nominal pitches from layouts/stamm.js, regrouped for this small view.
+    const names = ['C', 'D', 'E', 'G', 'A'];
+    const semitones = [0, 2, 4, 7, 9];
+    const variants = [
+      ['64/63', '8/7', '9/7', '32/21', '12/7'],
+      ['1/1', '9/8', '81/64', '3/2', '27/16'],
+      ['80/81', '10/9', '5/4', '40/27', '5/3']
+    ];
+    const middleC = 440 * 2 ** (-9 / 12);
+    const keys = document.querySelector('#keys');
+    for (const name of names) {
+      const heading = document.createElement('strong');
+      heading.textContent = name;
+      keys.append(heading);
+    }
+
+    function choose(button, column, ratio) {
+      keys.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+      button.setAttribute('aria-pressed', 'true');
+      const cents = 1200 * Math.log2(ratio) - 100 * semitones[column];
+      const hz = (middleC * ratio).toFixed(2);
+      document.querySelector('#pitch').textContent = names[column] + '4 · ' + hz + ' Hz';
+      document.querySelector('#offset').textContent = (cents > 0 ? '+' : '') + cents.toFixed(1) + ' cents';
+      document.querySelector('#marker').style.left = (50 + cents) + '%';
+    }
+
+    for (const row of variants) {
+      row.forEach((fraction, column) => {
+        const [numerator, denominator] = fraction.split('/').map(Number);
+        const key = document.createElement('button');
+        key.type = 'button';
+        key.textContent = fraction;
+        key.setAttribute('aria-label', names[column] + ' ' + fraction);
+        key.setAttribute('aria-pressed', 'false');
+        key.addEventListener('click', () => choose(key, column, numerator / denominator));
+        keys.append(key);
+        if (fraction === '5/4') key.click();
+      });
+    }
+
+    // Only user input changes the display. There is no animation, audio or MIDI.
+    const token = new URLSearchParams(location.search).get('prlToken');
+    if (parent !== window && token) {
+      new ResizeObserver(() => {
+        parent.postMessage({ type: 'prl:resize', token, height: document.body.scrollHeight }, '*');
+      }).observe(document.body);
+      parent.postMessage({ type: 'prl:ready', token }, '*');
+    }
+  </script>
+</body>
+</html>

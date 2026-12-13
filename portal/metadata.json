@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "title": "VirtualFace",
+  "description": "How many ways can you tune a single note? Explore the microtonal keyboards of Vogel and Stamm, play chords in just intonation, or compare a score’s original tuning with the nearest pitches on the organ.",
+  "category": "performance",
+  "format": "Browser instrument",
+  "status": "active",
+  "people": ["Adrián Artacho"],
+  "tags": ["Just intonation", "MIDI", "Learning"],
+  "preview": "./preview.svg",
+  "previewAlt": "A diagonal array of wooden keys, ivory bars and small round buttons with three pitches lit in green.",
+  "embed": "./index.html",
+  "project": "../",
+  "repository": "https://github.com/MUK-Labs/VirtualFace",
+  "documentation": "../guide.html"
+}
